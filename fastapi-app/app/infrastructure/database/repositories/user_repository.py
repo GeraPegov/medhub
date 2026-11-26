@@ -29,7 +29,17 @@ class UserRepository(IUserRepository):
         return await self._to_entity(user) if user else None
 
     async def get_by_email(self, email: str) -> UserEntity | None:
-        user_db = await self.session.execute(select(User).where(User.email == email))
+        user_db = await self.session.execute(
+            select(User).where(User.email == email).where(User.is_deleted.is_(False))
+        )
+        user = user_db.scalar_one_or_none()
+
+        return await self._to_entity(user) if user else None
+
+    async def get_deleted_by_email(self, email: str) -> UserEntity | None:
+        user_db = await self.session.execute(
+            select(User).where(User.email == email).where(User.is_deleted.is_(True))
+        )
         user = user_db.scalar_one_or_none()
 
         return await self._to_entity(user) if user else None

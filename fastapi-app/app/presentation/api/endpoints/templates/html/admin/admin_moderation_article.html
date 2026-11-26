@@ -1,0 +1,66 @@
+{% extends "admin/base.html" %}
+
+{% block admin_content %}
+    <div class="mod-back"><a href="/admin/moderation">← К неопубликованным статьям</a></div>
+
+    <form class="mod-form" action="/admin/moderation/{{ article['article_id'] }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ request.session['csrf_token'] }}">
+
+        <div class="mod-head">
+            <h2 class="mod-title">Модерация статьи №{{ article['article_id'] }}</h2>
+            <p class="mod-info">
+                Автор: <b>{{ article['author'] }}</b> (ID {{ article['user_id'] }}) ·
+                Категория: <b>{{ article['category'] }}</b> ·
+                {{ article['created_at'][:16] | replace('T', ' ') }} ·
+                Статус: <b>{{ {'pending': 'на модерации', 'rejected': 'отклонена', 'published': 'опубликована'}[article['status']] }}</b>
+            </p>
+        </div>
+
+        {% if error %}<p class="mod-error">{{ error }}</p>{% endif %}
+
+        {% if article['cover'] %}
+            <img class="mod-cover" src="/static/uploads/covers/{{ article['cover'] }}" alt="Обложка статьи">
+        {% else %}
+            <p class="mod-error">У статьи нет обложки.</p>
+        {% endif %}
+
+        <label class="mod-field">
+            <span>Заголовок</span>
+            <input type="text" name="title" value="{{ article['title'] }}" maxlength="200" required>
+        </label>
+
+        <label class="mod-field">
+            <span>Превью (до 300 символов)</span>
+            <textarea name="preview" rows="3" maxlength="300" required>{{ article['preview'] }}</textarea>
+        </label>
+
+        <div class="mod-row">
+            <label class="mod-field">
+                <span>Теги (через запятую)</span>
+                <input type="text" name="tags" value="{{ article['tags'] | join(', ') }}">
+            </label>
+            <label class="mod-field">
+                <span>Уровень сложности</span>
+                <select name="difficulty">
+                    <option value="">— не выбран —</option>
+                    {% for key, label in difficulties.items() %}
+                        <option value="{{ key }}"{% if article['difficulty'] == key %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </div>
+
+        <label class="mod-field">
+            <span>Текст статьи</span>
+            <textarea name="content" rows="16" required>{{ article['content'] }}</textarea>
+        </label>
+
+        <div class="mod-actions">
+            <button type="submit" name="action" value="publish" class="mod-btn mod-btn--publish">Опубликовать</button>
+            <button type="submit" name="action" value="save" class="mod-btn">Сохранить правки</button>
+            {% if article['status'] == 'pending' %}
+                <button type="submit" name="action" value="reject" class="mod-btn mod-btn--reject" onclick="return confirm('Отклонить статью?')" formnovalidate>Отклонить</button>
+            {% endif %}
+        </div>
+    </form>
+{% endblock %}

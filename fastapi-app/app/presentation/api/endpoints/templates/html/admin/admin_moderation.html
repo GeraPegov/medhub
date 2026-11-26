@@ -1,0 +1,31 @@
+{% extends "admin/base.html" %}
+
+{% block admin_content %}
+    <div class="mod-tabs">
+        {% for key, label in statuses.items() %}
+            <a href="/admin/moderation?status={{ key }}" class="mod-tab{% if key == status %} is-active{% endif %}">{{ label }}</a>
+        {% endfor %}
+    </div>
+
+    {% for article in articles %}
+        <a class="mod-card" href="/admin/moderation/{{ article['article_id'] }}">
+            {% if article['cover'] %}
+                <img class="mod-card__cover" src="/static/uploads/covers/{{ article['cover'] }}" alt="">
+            {% else %}
+                <span class="mod-card__cover mod-card__cover--empty">Нет обложки</span>
+            {% endif %}
+            <span class="mod-card__body">
+                <span class="mod-card__title">{{ article['title'] }}</span>
+                <span class="mod-card__meta">
+                    {{ article['author'] }} · {{ article['category'] }} · {{ article['created_at'][:16] | replace('T', ' ') }}
+                </span>
+                <span class="mod-card__preview">{{ article['preview'] or 'Превью не указано' }}</span>
+            </span>
+            <span class="mod-card__action">Открыть</span>
+        </a>
+    {% else %}
+        <div class="mod-empty">
+            {% if status == 'pending' %}Очередь пуста — все статьи проверены.{% else %}Отклонённых статей нет.{% endif %}
+        </div>
+    {% endfor %}
+{% endblock %}

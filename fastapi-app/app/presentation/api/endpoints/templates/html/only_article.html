@@ -11,30 +11,53 @@
     <script src="/static/js/reaction.js" defer></script>
 {% endblock %}
 
+{% from "_cards.html" import reading_minutes %}
+
 {% block body %}
     <div class="content">
         {% include "_menu.html" %}
         <main class="page-main article-page">
         <article class="article-card">
-            <div class="article-header">
-                <span class="page-eyebrow">{{ article.category }}</span>
-                <h1 class="article-title">{{ article.title }}</h1>
-                <div class="article-meta">
-                    <div class="meta-item">
-                        <span class="meta-label">Автор:</span>
-                        <span class="meta-author">{{ article.author_nickname }} <a href='/user/profile/{{ article.author_username }}'>{{ article.author_username }}</a></span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">Дата публикации: </span>
-                        <span class="meta-date">{{ article.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">Категории: </span>
-                        <span class="meta-category">{{ article.category }}</span>
-                    </div>
-                </div>
+            {% if article.status != 'published' %}
+            <div class="moderation-note moderation-note--{{ article.status }}">
+                {% if article.status == 'rejected' %}
+                    Статья отклонена модератором. Отредактируйте её и отправьте снова.
+                {% else %}
+                    Статья на модерации и пока видна только вам. После проверки она появится на сайте.
+                {% endif %}
             </div>
-        
+            {% endif %}
+
+            <div class="byline">
+                <a class="byline-avatar" href="/user/profile/{{ article.author_username }}">{{ article.author_nickname[:1] | upper }}</a>
+                <a class="byline-author" href="/user/profile/{{ article.author_username }}">{{ article.author_nickname }}</a>
+                <span class="byline-time" title="{{ article.created_at.strftime('%d.%m.%Y %H:%M') }}">{{ article.created_at | time_ago }}</span>
+            </div>
+
+            <h1 class="article-title">{{ article.title }}</h1>
+
+            <div class="facts">
+                {% if article.difficulty %}
+                    <span class="fact fact--{{ article.difficulty }}">{{ DIFFICULTY_LABELS[article.difficulty] }}</span>
+                {% endif %}
+                <span class="fact">{{ reading_minutes(article) }} мин</span>
+                <span class="fact fact--views" title="Просмотры">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                    {{ article.views }}
+                </span>
+            </div>
+
+            <div class="hubs">
+                <a href="/articles/search/category/{{ article.category }}">{{ article.category }}</a>
+            </div>
+            {% if article.tags %}
+            <div class="tags">
+                {% for tag in article.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
+            </div>
+            {% endif %}
+
+            {% if article.cover %}<img class="article-cover" src="/static/uploads/covers/{{ article.cover }}" alt="">{% endif %}
+
             <div class="article-content">
                 <p>{{ article.content }}</p>
             </div>

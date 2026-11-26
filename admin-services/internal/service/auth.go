@@ -78,6 +78,24 @@ func GenerateToken(userID int) (string, error) {
 	return token.SignedString(secretKey)
 }
 
+// LimiterScope — scope сервисного токена, которым FastAPI вызывает лимитеры.
+const LimiterScope = "limiter"
+
+// GenerateServiceToken выпускает короткоживущий сервисный токен с заданным scope.
+// В рабочем окружении такие токены выпускает FastAPI тем же SECRET_KEY.
+func GenerateServiceToken(scope string) (string, error) {
+	claims := domain.Claims{
+		Scope: scope,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			Issuer:    "medhub-app",
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(secretKey)
+}
+
 func ValidateToken(tokenStr string) (*domain.Claims, error) {
 	token, err := jwt.ParseWithClaims(
 		tokenStr,

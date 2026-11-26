@@ -42,18 +42,20 @@ func main() {
 	adminService := service.NewAdminService(repository)
 	authService := service.NewAuthService(repository)
 	statisticsService := service.NewStatisticsService(repository)
+	moderationService := service.NewModerationService(repository)
 
 	adminHandler := handler.NewAdminHandler(adminService)
-	authHandler := handler.NewAuthHandler(authService)
+	authHandler := handler.NewAuthHandler(authService, cfg.AdminRegistrationToken)
 	statisticsHandler := handler.NewStatisticsHandler(statisticsService)
+	moderationHandler := handler.NewModerationHandler(moderationService)
 
 	limiterService := service.NewLimiterService(rdb)
 	limiterHandler := handler.NewLimiterHandler(limiterService)
 
 	mux.HandleFunc("POST /admin/register", authHandler.Register)
 	mux.HandleFunc("POST /admin/login", authHandler.Login)
-	mux.HandleFunc("POST /limiter/{user_id}/articles", limiterHandler.LimiterArticle)
-	mux.HandleFunc("POST /limiter/{user_id}/{article_id}/comments", limiterHandler.LimiterComment)
+	mux.Handle("POST /limiter/{user_id}/articles", handler.RequireService(service.LimiterScope, http.HandlerFunc(limiterHandler.LimiterArticle)))
+	mux.Handle("POST /limiter/{user_id}/{article_id}/comments", handler.RequireService(service.LimiterScope, http.HandlerFunc(limiterHandler.LimiterComment)))
 	mux.Handle("GET /admin/users", handler.RequireAdmin(http.HandlerFunc(adminHandler.GetUsers)))
 	mux.Handle("DELETE /admin/users/{id}", handler.RequireAdmin(http.HandlerFunc(adminHandler.DeleteUser)))
 	mux.Handle("GET /admin/articles", handler.RequireAdmin(http.HandlerFunc(adminHandler.GetArticles)))
@@ -61,8 +63,16 @@ func main() {
 	mux.Handle("GET /admin/comments", handler.RequireAdmin(http.HandlerFunc(adminHandler.GetComments)))
 	mux.Handle("DELETE /admin/comments/{id}", handler.RequireAdmin(http.HandlerFunc(adminHandler.DeleteComment)))
 	mux.Handle("GET /admin/statistics", handler.RequireAdmin(http.HandlerFunc(statisticsHandler.Statistics)))
+	mux.Handle("GET /admin/moderation/articles", handler.RequireAdmin(http.HandlerFunc(moderationHandler.List)))
+	mux.Handle("GET /admin/moderation/articles/{id}", handler.RequireAdmin(http.HandlerFunc(moderationHandler.Get)))
+	mux.Handle("PUT /admin/moderation/articles/{id}", handler.RequireAdmin(http.HandlerFunc(moderationHandler.Update)))
+	mux.Handle("POST /admin/moderation/articles/{id}/publish", handler.RequireAdmin(http.HandlerFunc(moderationHandler.Publish)))
+	mux.Handle("POST /admin/moderation/articles/{id}/reject", handler.RequireAdmin(http.HandlerFunc(moderationHandler.Reject)))
 
-	address := ":8001"
+	address := os.Getenv("ADMIN_ADDR")
+	if address == "" {
+		address = ":8001"
+	}
 	slog.Info("admin service started", "address", address)
 	if err := http.ListenAndServe(address, mux); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("admin service stopped unexpectedly", "address", address, "error", err)

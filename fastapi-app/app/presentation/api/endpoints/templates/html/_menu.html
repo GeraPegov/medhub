@@ -1,14 +1,29 @@
+<div class="announce">Статьи о здоровье от практиков и исследователей</div>
+<header class="menu-items">
+    <h1 class="sidebar-logo"><a href="/">Med<span>Hub</span></a></h1>
 
-<div class="menu-items">
-    <h1 class="sidebar-logo">Med<span>Hub</span></h1>
-        <a href="/" class="item-menu">Домой</a>
-    {% if auth %}
-        <a href="/article/submit" class="item-menu">Добавить статью</a>
-        <a href="/user/profile/{{ auth.unique_username }}" class="item-menu">Профиль</a>
-        <a href="/articles/search" class="item-menu">Поиск</a>
-    {% else %}
-        <a href="/auth" class="item-menu">Войти</a>
-        <a href="/register" class="item-menu">Регистрация</a>
-        <a href="/articles/search" class="item-menu">Поиск</a>
-    {% endif %}
-</div>
+    <nav class="menu-nav" aria-label="Основная навигация">
+        <a href="/" class="item-menu">Главная</a>
+        <a href="/#articles" class="item-menu">Статьи</a>
+        <a href="/#categories" class="item-menu">Категории</a>
+        {% if auth %}
+            <a href="/article/submit" class="item-menu">Написать</a>
+        {% else %}
+            <a href="/register" class="item-menu">Стать автором</a>
+        {% endif %}
+    </nav>
+
+    <div class="menu-tools">
+        <form class="header-search" action="/articles/search/title" method="get" role="search">
+            <input id="header-search-input" type="search" name="title" placeholder="Поиск статей" minlength="2" autocomplete="off" required>
+            <label for="header-search-input" aria-label="Поиск">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+            </label>
+        </form>
+        {% if auth %}
+            <a href="/user/profile/{{ auth.unique_username }}" class="item-menu">Профиль</a>
+        {% else %}
+            <a href="/auth" class="item-menu">Войти</a>
+        {% endif %}
+    </div>
+</header>

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,37 +11,44 @@ import (
 	"strings"
 )
 
+// RegistrationTokenHeader — заголовок с одноразовым токеном регистрации администратора.
+const RegistrationTokenHeader = "X-Admin-Registration-Token"
+
 type AuthService interface {
 	Register(context.Context, domain.Admin) error
 	Login(context.Context, domain.Admin) (string, error)
 }
 
 type AuthHandler struct {
-	service AuthService
+	service           AuthService
+	registrationToken string
 }
 
-func NewAuthHandler(service AuthService) *AuthHandler {
+// NewAuthHandler создаёт обработчик аутентификации. Если registrationToken пуст,
+// регистрация администратора через HTTP отключена.
+func NewAuthHandler(service AuthService, registrationToken string) *AuthHandler {
 	return &AuthHandler{
-		service: service,
+		service:           service,
+		registrationToken: registrationToken,
 	}
+}
+
+func bearerClaims(r *http.Request) (*domain.Claims, bool) {
+	parts := strings.SplitN(r.Header.Get("Authorization"), " ", 2)
+	if len(parts) != 2 || parts[0] != "Bearer" {
+		return nil, false
+	}
+	claims, err := service.ValidateToken(parts[1])
+	if err != nil {
+		return nil, false
+	}
+	return claims, true
 }
 
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authHeader := r.Header.Get("Authorization")
-		parts := strings.SplitN(authHeader, " ", 2)
-
-		if len(parts) != 2 || parts[0] != "Bearer" {
-			responseError(
-				w,
-				http.StatusUnauthorized,
-				"invalid Authorization header",
-			)
-			return
-		}
-
-		claims, err := service.ValidateToken(parts[1])
-		if err != nil || claims.UserID <= 0 {
+		claims, ok := bearerClaims(r)
+		if !ok || claims.UserID <= 0 || claims.Scope != "" {
 			responseError(
 				w,
 				http.StatusUnauthorized,
@@ -53,7 +61,34 @@ func RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireService пропускает только сервисные токены с указанным scope.
+func RequireService(scope string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := bearerClaims(r)
+		if !ok || claims.Scope != scope {
+			responseError(
+				w,
+				http.StatusUnauthorized,
+				"invalid or expired service token",
+			)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
+	if h.registrationToken == "" {
+		responseError(w, http.StatusForbidden, "admin registration is disabled")
+		return
+	}
+	provided := r.Header.Get(RegistrationTokenHeader)
+	if subtle.ConstantTimeCompare([]byte(provided), []byte(h.registrationToken)) != 1 {
+		responseError(w, http.StatusUnauthorized, "invalid registration token")
+		return
+	}
+
 	ctx := r.Context()
 	var NewAdmin domain.Admin
 

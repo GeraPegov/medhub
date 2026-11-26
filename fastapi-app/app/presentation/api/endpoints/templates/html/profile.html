@@ -71,6 +71,9 @@
         {% for article in articles %}
             <div class="article-card">
                     <h2 class="article-title">{{ article.title }}</h2>
+                    {% if article.status != 'published' %}
+                        <span class="status-badge status-badge--{{ article.status }}">{{ 'Отклонена' if article.status == 'rejected' else 'На модерации' }}</span>
+                    {% endif %}
                     <div class="action-and-meta">
                         <div class="article-meta">
                             <div class="meta-item">
@@ -104,9 +107,9 @@
                         {% endif %}
                     </div>
                 <div class="article-content">
-                    <p>{{ article.content[0:300] }}...
+                    <p>{% if article.preview %}{{ article.preview }}{% else %}{{ article.content[0:300] }}...{% endif %}
                         <a href="/article/{{ article.article_id }}" class="read-more">
-                            Показать полностью
+                            Читать
                         </a>
                     </p>
                 </div>

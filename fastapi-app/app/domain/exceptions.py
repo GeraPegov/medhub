@@ -46,6 +46,10 @@ class AdminApiUnavailableError(Exception):
     pass
 
 
+class AdminUnauthorizedError(Exception):
+    pass
+
+
 class PublicationLimitError(Exception):
     pass
 
@@ -54,3 +58,7 @@ class BadGatewayError(Exception):
     def __init__(self, status_code: int):
         self.status_code = status_code
         super().__init__(f"Admin API returned status {status_code}")
+
+
+class InvalidCoverError(Exception):
+    pass

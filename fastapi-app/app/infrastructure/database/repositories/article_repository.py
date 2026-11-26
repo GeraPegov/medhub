@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.domain.article_meta import STATUS_PENDING, STATUS_PUBLISHED
 from app.domain.exceptions import (
     NotFoundArticleError,
     NotFoundUserError,
@@ -14,6 +15,7 @@ from app.domain.exceptions import (
 from app.domain.interfaces.article_repository import IArticleRepository
 from app.domain.read_models import ArticleReadModel
 from app.infrastructure.database.models.article import Article
+from app.infrastructure.database.models.article_view import ArticleView
 from app.infrastructure.database.models.reaction import Reaction
 from app.infrastructure.database.models.user import User
 
@@ -42,6 +44,10 @@ class ArticleRepository(IArticleRepository):
             user_id=mapping["user_id"],
             users=user_orm,
             category=mapping["category"],
+            cover=mapping.get("cover"),
+            preview=mapping.get("preview"),
+            tags=mapping.get("tags", []),
+            status=STATUS_PENDING,
         )
 
         self.session.add(article)
@@ -65,7 +71,9 @@ class ArticleRepository(IArticleRepository):
 
     async def all(self) -> list[ArticleReadModel] | None:
         db_articles = await self.session.execute(
-            select(Article).options(selectinload(Article.users))
+            select(Article)
+            .options(selectinload(Article.users))
+            .where(Article.status == STATUS_PUBLISHED)
         )
         articles = db_articles.scalars().all()
 
@@ -97,10 +105,11 @@ class ArticleRepository(IArticleRepository):
             select(Article)
             .options(selectinload(Article.users))
             .where(
+                Article.status == STATUS_PUBLISHED,
                 or_(
                     Article.title.ilike(f"%{title}%"),
                     Article.title.op("%>>")(title),
-                )
+                ),
             )
             .order_by(similarity.desc(), Article.id.desc())
         )
@@ -110,12 +119,17 @@ class ArticleRepository(IArticleRepository):
             return None
         return self._to_read_model(articles)
 
-    async def get_user_articles(self, user_id: int) -> list[ArticleReadModel] | None:
-        db_articles = await self.session.execute(
+    async def get_user_articles(
+        self, user_id: int, include_unpublished: bool = False
+    ) -> list[ArticleReadModel] | None:
+        query = (
             select(Article)
             .options(selectinload(Article.users))
             .where(Article.user_id == int(user_id))
         )
+        if not include_unpublished:
+            query = query.where(Article.status == STATUS_PUBLISHED)
+        db_articles = await self.session.execute(query)
         articles = db_articles.scalars().all()
         if not articles:
             return None
@@ -125,7 +139,7 @@ class ArticleRepository(IArticleRepository):
         db_articles = await self.session.execute(
             select(Article)
             .options(selectinload(Article.users))
-            .where(Article.category == category)
+            .where(Article.category == category, Article.status == STATUS_PUBLISHED)
         )
         articles = db_articles.scalars().all()
         if not articles:
@@ -147,6 +161,10 @@ class ArticleRepository(IArticleRepository):
                     title=mapping["title"],
                     content=mapping["content"],
                     category=mapping["category"],
+                    status=STATUS_PENDING,
+                    **({"cover": mapping["cover"]} if mapping.get("cover") else {}),
+                    **({"preview": mapping["preview"]} if "preview" in mapping else {}),
+                    **({"tags": mapping["tags"]} if "tags" in mapping else {}),
                 )
                 .returning(Article.id)
             )
@@ -207,8 +225,44 @@ class ArticleRepository(IArticleRepository):
         )
 
         reaction = reaction_orm.scalars().all()
-        only_articles = [reaction_item.articles for reaction_item in reaction]
+        only_articles = [
+            reaction_item.articles
+            for reaction_item in reaction
+            if reaction_item.articles.status == STATUS_PUBLISHED
+        ]
         return self._to_read_model(only_articles) if only_articles else None
+
+    async def get_views(self, article_id: int) -> int:
+        views = (
+            await self.session.execute(
+                select(Article.views).where(Article.id == article_id)
+            )
+        ).scalar_one_or_none()
+        return views or 0
+
+    async def record_view(self, article_id: int, viewer: str) -> int:
+        """Засчитывает просмотр один раз на зрителя и возвращает общее число просмотров."""
+        inserted = (
+            await self.session.execute(
+                insert(ArticleView)
+                .values(article_id=article_id, viewer=viewer)
+                .on_conflict_do_nothing(constraint="uq_article_views_viewer")
+                .returning(ArticleView.id)
+            )
+        ).scalar_one_or_none()
+        if inserted is not None:
+            await self.session.execute(
+                update(Article)
+                .where(Article.id == article_id)
+                .values(views=Article.views + 1)
+            )
+        await self.session.commit()
+        views = (
+            await self.session.execute(
+                select(Article.views).where(Article.id == article_id)
+            )
+        ).scalar_one_or_none()
+        return views or 0
 
     def _to_read_model(self, articles: Sequence[Article]) -> list[ArticleReadModel]:
         return [
@@ -221,6 +275,12 @@ class ArticleRepository(IArticleRepository):
                 created_at=article.created_at,
                 user_id=article.user_id,
                 category=article.category,
+                cover=article.cover,
+                preview=article.preview or "",
+                tags=list(article.tags or []),
+                difficulty=article.difficulty,
+                status=article.status,
+                views=article.views,
                 author_username=article.users.unique_username,
                 author_nickname=article.users.nickname,
             )

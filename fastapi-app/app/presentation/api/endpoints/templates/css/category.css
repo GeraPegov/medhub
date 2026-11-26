@@ -30,7 +30,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
     background-color: var(--color-surface);
-    color: #334155;
+    color: var(--color-text);
     font-weight: 600;
     text-decoration: none;
     transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
@@ -42,8 +42,8 @@
 
 .categories-link:hover,
 .subcategories-link:hover {
-    border-color: #93c5fd;
-    background-color: #eff6ff;
+    border-color: var(--color-border);
+    background-color: var(--color-page);
     color: var(--color-primary);
 }
 

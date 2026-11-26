@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 
@@ -14,6 +14,12 @@ class ArticleReadModel:
     dislikes: int
     author_username: str
     author_nickname: str
+    cover: str | None = None
+    preview: str = ""
+    tags: list[str] = field(default_factory=list)
+    difficulty: str | None = None
+    status: str = "published"
+    views: int = 0
 
 
 @dataclass

@@ -92,3 +92,21 @@ func TestLimiterComment(t *testing.T) {
 		)
 	}
 }
+
+// FastAPI (app/infrastructure/limiter_client.py) считает исчерпанным лимитом
+// именно 429, поэтому код ответа — часть контракта между сервисами.
+func TestLimiterArticle_ReturnsTooManyRequestsWhenLimitReached(t *testing.T) {
+	service := &limiterServiceStub{
+		articleResult: 0,
+	}
+	handler := NewLimiterHandler(service)
+	r := httptest.NewRequest(http.MethodPost, "/limiter/1/articles", nil)
+	r.SetPathValue("user_id", "1")
+	w := httptest.NewRecorder()
+
+	handler.LimiterArticle(w, r)
+
+	if w.Code != http.StatusTooManyRequests {
+		t.Errorf("status = %d, expected %d", w.Code, http.StatusTooManyRequests)
+	}
+}

@@ -35,7 +35,17 @@ class IArticleRepository(ABC):
         pass
 
     @abstractmethod
-    async def get_user_articles(self, user_id: int) -> list[ArticleReadModel] | None:
+    async def get_user_articles(
+        self, user_id: int, include_unpublished: bool = False
+    ) -> list[ArticleReadModel] | None:
+        pass
+
+    @abstractmethod
+    async def get_views(self, article_id: int) -> int:
+        pass
+
+    @abstractmethod
+    async def record_view(self, article_id: int, viewer: str) -> int:
         pass
 
     @abstractmethod

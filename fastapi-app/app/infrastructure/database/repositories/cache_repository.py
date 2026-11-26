@@ -118,6 +118,12 @@ class CachedRepository:
             dislikes=int(articles_data["dislikes"]),
             author_username=articles_data["unique_username"],
             author_nickname=articles_data["nickname"],
+            cover=articles_data.get("cover") or None,
+            preview=articles_data.get("preview", ""),
+            tags=json.loads(articles_data.get("tags") or "[]"),
+            difficulty=articles_data.get("difficulty") or None,
+            status=articles_data.get("status", "published"),
+            views=int(articles_data.get("views", 0)),
         )
 
     @handle_redis_errors(default_return=None)

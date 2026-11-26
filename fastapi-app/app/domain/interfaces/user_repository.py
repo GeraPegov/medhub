@@ -19,6 +19,10 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
+    async def get_deleted_by_email(self, email: str) -> UserEntity | None:
+        pass
+
+    @abstractmethod
     async def create(self, user_data: dict) -> None:
         pass
 

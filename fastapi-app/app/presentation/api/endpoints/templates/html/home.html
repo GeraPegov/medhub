@@ -1,47 +1,138 @@
 {% extends "base.html" %}
 
-{% block title %}Статьи{% endblock %}
+{% block title %}MedHub — статьи о здоровье{% endblock %}
 
 {% block styles %}
     <link rel="stylesheet" href="/static/css/home.css">
 {% endblock %}
 
+{% from "_cards.html" import article_card, reading_minutes %}
 
 {% block body %}
-    <div class="content">
-    {% include "_menu.html" %}
-        <div class="article-card">
-        {% if articles %}
-        {% for article in articles %}
-            <div class="article-card-item">
+    {% set tones = {'Питание': 'moss', 'Биомеханика': 'graphite', 'Биохимия': 'steel', 'Физиология': 'slate', 'Исследования': 'stone'} %}
+    {% set categories = [
+        ('Питание', 'Что и как есть, чтобы чувствовать себя лучше'),
+        ('Физиология', 'Как устроено тело и почему оно так работает'),
+        ('Биохимия', 'Обмен веществ простыми словами'),
+        ('Биомеханика', 'Движение, нагрузки и осанка'),
+        ('Исследования', 'Разбор научных работ без лишнего жаргона'),
+    ] %}
+    {% set all_articles = articles or [] %}
+    {% set latest = all_articles | sort(attribute='created_at', reverse=true) %}
+    {% set popular = all_articles | sort(attribute='likes', reverse=true) %}
 
-                <div class="article-header">
-                    <h3 class="article-title">{{ article.title }}</h3>
-                    <div class="article-meta">
-                        <div class="meta-item">
-                            <span class="date">{{ article.created_at.strftime('%d.%m.%Y %H:%M') }}</span>
-                        </div>
-                        <div class="meta-item">
-                            <span class="author">{{ article.author_nickname }}</span>
-                            <a href="/user/profile/{{ article.author_username }}" class="author">{{ article.author_username }}</a>
-                        </div>
-                        <div class="meta-item">
-                            <span class="category">{{ article.category }}</span>
-                        </div>
+    <div class="content">
+        {% include "_menu.html" %}
+
+        <main class="home">
+            <section class="hero" aria-labelledby="hero-title">
+                <div class="hero-inner">
+                    <span class="hero-kicker">MedHub</span>
+                    <h2 class="hero-title" id="hero-title">Медицина простым языком</h2>
+                    <p class="hero-text">Статьи о питании, физиологии и науке о теле — от тех, кто в этом разбирается.</p>
+
+                    <form class="hero-search" action="/articles/search/title" method="get" role="search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+                        <label class="visually-hidden" for="hero-search-input">Название статьи</label>
+                        <input id="hero-search-input" type="search" name="title" placeholder="Найти статью, например «сон»" minlength="2" autocomplete="off" required>
+                        <button type="submit">Найти</button>
+                    </form>
+
+                    <div class="hero-chips" aria-label="Быстрые категории">
+                        {% for name, _ in categories %}
+                            <a href="/articles/search/category/{{ name }}">{{ name }}</a>
+                        {% endfor %}
                     </div>
                 </div>
+            </section>
+ 
 
-                <div class="article-content">
-                    <p>{{ article.content[0:300] }}...
-                        <a href="/article/{{ article.article_id }}" class="read-more">
-                            Показать полностью
-                        </a>
-                    </p>
+            {% if auth %}
+            {% set subscriptions = auth.subscriptions or [] %}
+            {% set feed = latest | selectattr('author_username', 'in', subscriptions) | list %}
+            <section class="section" id="feed">
+                <div class="section-head">
+                    <h2 class="section-title">Ваша лента</h2>
+                    <span class="section-note">новое от авторов, на которых вы подписаны</span>
                 </div>
+                {% if feed %}
+                    <div class="grid">
+                        {% for article in feed[:3] %}
+                            {{ article_card(article) }}
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="empty-state">
+                        {% if subscriptions %}
+                            У авторов, на которых вы подписаны, пока нет статей.
+                        {% else %}
+                            Подпишитесь на авторов в их профилях — их новые статьи появятся здесь.
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </section>
+            {% endif %}
 
-            </div>
-    {% endfor %}
-    {% endif %}
-        </div>
+            <section class="section" id="articles">
+
+                {% if latest %}
+                    <div class="tabs" role="tablist" aria-label="Фильтр по категориям">
+                        <button class="tab is-active" type="button" data-filter="all" role="tab" aria-selected="true">Все</button>
+                        {% for name in latest | map(attribute='category') | unique %}
+                            <button class="tab" type="button" data-filter="{{ name }}" role="tab" aria-selected="false">{{ name }}</button>
+                        {% endfor %}
+                    </div>
+
+                    <div class="grid" id="article-grid">
+                        {% for article in latest[:12] %}
+                            {{ article_card(article) }}
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <div class="empty-state">Пока нет ни одной статьи. Станьте первым автором!</div>
+                {% endif %}
+            </section>
+
+            {% set quick = [] %}
+            {% for article in latest %}
+                {% if reading_minutes(article)|int <= 5 %}{% set _ = quick.append(article) %}{% endif %}
+            {% endfor %}
+            {% set ns = namespace(best=none, best_count=0, best_likes=0) %}
+            {% for author in all_articles | groupby('author_username') %}
+                {% set likes = author.list | sum(attribute='likes') %}
+                {% if author.list | length > ns.best_count or (author.list | length == ns.best_count and likes > ns.best_likes) %}
+                    {% set ns.best = author %}
+                    {% set ns.best_count = author.list | length %}
+                    {% set ns.best_likes = likes %}
+                {% endif %}
+            {% endfor %}
+        </main>
+
+        <footer class="site-footer">
+            <span class="footer-logo">MedHub</span>
+            <span>Статьи для общего образования, не заменяют консультацию врача.</span>
+        </footer>
     </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        var tabs = document.querySelectorAll('.tab');
+        var cards = document.querySelectorAll('#article-grid .card');
+        tabs.forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                var filter = tab.getAttribute('data-filter');
+                tabs.forEach(function (t) {
+                    var active = t === tab;
+                    t.classList.toggle('is-active', active);
+                    t.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                cards.forEach(function (card) {
+                    card.hidden = filter !== 'all' && card.getAttribute('data-category') !== filter;
+                });
+            });
+        });
+    })();
+</script>
 {% endblock %}

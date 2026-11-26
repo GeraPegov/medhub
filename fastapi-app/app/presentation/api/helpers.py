@@ -2,9 +2,10 @@ import logging
 import secrets
 
 from fastapi import Request
-from fastapi.templating import Jinja2Templates
 
-templates = Jinja2Templates("app/presentation/api/endpoints/templates/html")
+from app.presentation.api.templating import create_templates
+
+templates = create_templates()
 logger = logging.getLogger(__name__)
 
 

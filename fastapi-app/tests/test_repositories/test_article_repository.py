@@ -1,5 +1,5 @@
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.exceptions import NotFoundArticleError, ReactionAlreadyExistsError
@@ -21,6 +21,18 @@ def article_data(user_id: int, **overrides) -> dict:
     }
     data.update(overrides)
     return data
+
+
+async def save_published(
+    repository: ArticleRepository, data: dict, user_id: int
+) -> int:
+    """Сохраняет статью и сразу публикует её, как это делает модератор."""
+    article_id = await repository.save(data, user_id)
+    await repository.session.execute(
+        update(Article).where(Article.id == article_id).values(status="published")
+    )
+    await repository.session.commit()
+    return article_id
 
 
 def assert_article_matches(
@@ -101,11 +113,11 @@ async def test_all_returns_none_when_there_are_no_articles(db_session: AsyncSess
 @pytest.mark.asyncio
 async def test_all_returns_every_article(db_session: AsyncSession, test_user1: User):
     repository = ArticleRepository(db_session)
-    first = await repository.save(
-        article_data(test_user1.id, title="First article"), test_user1.id
+    first = await save_published(
+        repository, article_data(test_user1.id, title="First article"), test_user1.id
     )
-    second = await repository.save(
-        article_data(test_user1.id, title="Second article"), test_user1.id
+    second = await save_published(
+        repository, article_data(test_user1.id, title="Second article"), test_user1.id
     )
 
     articles = await repository.all()
@@ -126,11 +138,13 @@ async def test_search_by_title_is_partial_and_case_insensitive(
     db_session: AsyncSession, test_user1: User
 ):
     repository = ArticleRepository(db_session)
-    expected = await repository.save(
-        article_data(test_user1.id, title="Evidence Based Medicine"), test_user1.id
+    expected = await save_published(
+        repository,
+        article_data(test_user1.id, title="Evidence Based Medicine"),
+        test_user1.id,
     )
-    await repository.save(
-        article_data(test_user1.id, title="Nutrition basics"), test_user1.id
+    await save_published(
+        repository, article_data(test_user1.id, title="Nutrition basics"), test_user1.id
     )
 
     articles = await repository.search_by_title("bAsEd")
@@ -144,11 +158,13 @@ async def test_search_by_title_tolerates_a_typo(
     db_session: AsyncSession, test_user1: User
 ):
     repository = ArticleRepository(db_session)
-    expected = await repository.save(
-        article_data(test_user1.id, title="Evidence Based Medicine"), test_user1.id
+    expected = await save_published(
+        repository,
+        article_data(test_user1.id, title="Evidence Based Medicine"),
+        test_user1.id,
     )
-    await repository.save(
-        article_data(test_user1.id, title="Nutrition basics"), test_user1.id
+    await save_published(
+        repository, article_data(test_user1.id, title="Nutrition basics"), test_user1.id
     )
 
     articles = await repository.search_by_title("Medcine")
@@ -171,11 +187,13 @@ async def test_search_by_category_returns_exact_matches_only(
     db_session: AsyncSession, test_user1: User
 ):
     repository = ArticleRepository(db_session)
-    expected = await repository.save(
+    expected = await save_published(
+        repository,
         article_data(test_user1.id, title="Research article", category="Research"),
         test_user1.id,
     )
-    await repository.save(
+    await save_published(
+        repository,
         article_data(test_user1.id, title="Nutrition article", category="Nutrition"),
         test_user1.id,
     )
@@ -200,11 +218,15 @@ async def test_get_user_articles_does_not_return_another_authors_articles(
     db_session: AsyncSession, test_user1: User, test_user2: User
 ):
     repository = ArticleRepository(db_session)
-    expected = await repository.save(
-        article_data(test_user1.id, title="First author's article"), test_user1.id
+    expected = await save_published(
+        repository,
+        article_data(test_user1.id, title="First author's article"),
+        test_user1.id,
     )
-    await repository.save(
-        article_data(test_user2.id, title="Second author's article"), test_user2.id
+    await save_published(
+        repository,
+        article_data(test_user2.id, title="Second author's article"),
+        test_user2.id,
     )
 
     articles = await repository.get_user_articles(test_user1.id)
@@ -373,11 +395,11 @@ async def test_liked_articles_returns_only_articles_liked_by_user(
     db_session: AsyncSession, test_user1: User
 ):
     repository = ArticleRepository(db_session)
-    liked = await repository.save(
-        article_data(test_user1.id, title="Liked article"), test_user1.id
+    liked = await save_published(
+        repository, article_data(test_user1.id, title="Liked article"), test_user1.id
     )
-    disliked = await repository.save(
-        article_data(test_user1.id, title="Disliked article"), test_user1.id
+    disliked = await save_published(
+        repository, article_data(test_user1.id, title="Disliked article"), test_user1.id
     )
     await repository.set_reaction(liked, test_user1.id, "like")
     await repository.set_reaction(disliked, test_user1.id, "dislike")
@@ -395,3 +417,113 @@ async def test_liked_articles_returns_none_when_user_has_no_likes(
     repository = ArticleRepository(db_session)
 
     assert await repository.liked_articles_by_user(test_user1.id) is None
+
+
+@pytest.mark.asyncio
+async def test_save_creates_pending_article_with_preview_and_tags(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = ArticleRepository(db_session)
+
+    article_id = await repository.save(
+        article_data(
+            test_user1.id,
+            preview="Short summary",
+            tags=["sleep", "routine"],
+            cover="cover.png",
+        ),
+        test_user1.id,
+    )
+
+    article = await repository.get_by_id(article_id)
+    assert article.status == "pending"
+    assert article.preview == "Short summary"
+    assert article.tags == ["sleep", "routine"]
+    assert article.cover == "cover.png"
+    assert article.difficulty is None
+    assert article.views == 0
+
+
+@pytest.mark.asyncio
+async def test_pending_articles_are_hidden_from_public_listings(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = ArticleRepository(db_session)
+    pending_id = await repository.save(
+        article_data(test_user1.id, title="Pending evidence"), test_user1.id
+    )
+    published_id = await save_published(
+        repository,
+        article_data(test_user1.id, title="Published evidence"),
+        test_user1.id,
+    )
+
+    assert [a.article_id for a in await repository.all()] == [published_id]
+    assert [a.article_id for a in await repository.search_by_title("evidence")] == [
+        published_id
+    ]
+    assert [a.article_id for a in await repository.search_by_category("Research")] == [
+        published_id
+    ]
+    assert [
+        a.article_id for a in await repository.get_user_articles(test_user1.id)
+    ] == [published_id]
+    own = await repository.get_user_articles(test_user1.id, include_unpublished=True)
+    assert {a.article_id for a in own} == {pending_id, published_id}
+
+
+@pytest.mark.asyncio
+async def test_change_sends_published_article_back_to_moderation(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = ArticleRepository(db_session)
+    article_id = await save_published(
+        repository, article_data(test_user1.id), test_user1.id
+    )
+
+    changed = await repository.change(
+        {
+            "title": "Edited title",
+            "content": "Edited content of the article",
+            "category": "Research",
+            "preview": "Edited preview text",
+            "tags": ["edited"],
+        },
+        article_id,
+        test_user1.id,
+    )
+
+    assert changed.status == "pending"
+    assert changed.preview == "Edited preview text"
+    assert changed.tags == ["edited"]
+
+
+@pytest.mark.asyncio
+async def test_record_view_counts_each_viewer_once(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = ArticleRepository(db_session)
+    article_id = await save_published(
+        repository, article_data(test_user1.id), test_user1.id
+    )
+
+    assert await repository.record_view(article_id, "u:1") == 1
+    assert await repository.record_view(article_id, "u:1") == 1
+    assert await repository.record_view(article_id, "a:token") == 2
+    assert (await repository.get_by_id(article_id)).views == 2
+
+
+@pytest.mark.asyncio
+async def test_get_views_reads_current_counter(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = ArticleRepository(db_session)
+    article_id = await save_published(
+        repository, article_data(test_user1.id), test_user1.id
+    )
+    assert await repository.get_views(article_id) == 0
+
+    await repository.record_view(article_id, "u:5")
+
+    assert await repository.get_views(article_id) == 1
+    assert await repository.get_views(999_999) == 0

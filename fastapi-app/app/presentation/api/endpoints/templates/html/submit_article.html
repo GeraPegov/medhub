@@ -16,7 +16,7 @@
                     <h1 class="page-title">Новая статья</h1>
                     <p class="page-description">Заполните заголовок, выберите категорию и добавьте текст.</p>
             </header>
-            <form action="/article/submit/add" method="POST">
+            <form action="/article/submit/add" method="POST" enctype="multipart/form-data">
                 <input
                     type="hidden"
                     name="csrf_token"
@@ -45,14 +45,47 @@
                         required
                     >
                         <option value="">Выберите категорию</option>
-                        <option value="Питание">Питание</option>
-                        <option value="Биомеханика">Биомеханика</option>
-                        <option value="Биохимия">Биохимия и метаболизм</option>
-                        <option value="Физиология">Физиология</option>
-                        <option value="Исследования">Анализ исследований</option>
-                        <option value="другое">Другое</option>
-
+                        <option value="Питание"{% if '' == "Питание" %} selected{% endif %}>Питание</option>
+                        <option value="Физиология"{% if '' == "Физиология" %} selected{% endif %}>Физиология</option>
+                        <option value="Биохимия"{% if '' == "Биохимия" %} selected{% endif %}>Биохимия</option>
+                        <option value="Биомеханика"{% if '' == "Биомеханика" %} selected{% endif %}>Биомеханика</option>
+                        <option value="Исследования"{% if '' == "Исследования" %} selected{% endif %}>Исследования</option>
                     </select>
+                </div>
+
+
+
+                <div class="form-group">
+                    <label for="tags">Теги (через запятую, до 5):</label>
+                    <input
+                        type="text"
+                        id="tags"
+                        name="tags"
+                        maxlength="150"
+                        placeholder="Например: сон, режим, кейс"
+                        value=""
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="cover">Обложка (обязательно):</label>
+                    <input type="file" id="cover" name="cover" accept="image/jpeg,image/png,image/webp" onchange="previewCover(this)" required>
+                    <span class="counter">JPG, PNG или WebP, до 2 МБ</span>
+                    <img id="cover-preview" class="cover-preview" alt="" hidden>
+                </div>
+
+                <div class="form-group">
+                    <label for="preview">Превью — о чём статья (коротко):</label>
+                    <textarea
+                        id="preview"
+                        name="preview"
+                        class="preview-input"
+                        minlength="10"
+                        maxlength="300"
+                        required
+                        oninput="updateCounter('preview', 'previewCounter', 300)"
+                    ></textarea>
+                    <span id="previewCounter" class="counter">0/300</span>
                 </div>
 
                 <div class="form-group">
@@ -72,7 +105,7 @@
                 </form>
 
                 <footer class="form-footer">
-                    Ваша статья будет доступна всем читателям после публикации.
+                    Статья сначала проверяется модератором: он может поправить заголовок и превью и выставит уровень сложности. После проверки она появится на сайте.
                 </footer>
             </section>
         </main>
@@ -81,6 +114,13 @@
 
 {% block scripts %}
     <script>
+        function previewCover(input) {
+            const preview = document.getElementById('cover-preview');
+            const file = input.files && input.files[0];
+            if (!file) { preview.hidden = true; return; }
+            preview.src = URL.createObjectURL(file);
+            preview.hidden = false;
+        }
         function updateCounter(inputId, counterId, maxLength) {
             const input = document.getElementById(inputId);
             const counter = document.getElementById(counterId);

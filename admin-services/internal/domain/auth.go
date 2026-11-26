@@ -7,8 +7,12 @@ type Admin struct {
 	Password string `json:"password"`
 }
 
+// Claims описывает и административные, и сервисные токены.
+// У административного токена UserID > 0 и пустой Scope,
+// у сервисного токена FastAPI UserID == 0 и Scope задан.
 type Claims struct {
 	UserID int
+	Scope  string `json:"scope,omitempty"`
 	jwt.RegisteredClaims
 }
 

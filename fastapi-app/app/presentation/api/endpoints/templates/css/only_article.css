@@ -22,10 +22,11 @@
 .article-page .article-title {
     margin: 0 0 18px;
     color: var(--color-text);
-    font-size: clamp(30px, 5vw, 44px);
-    line-height: 1.15;
+    font-size: clamp(24px, 3.6vw, 32px);
+    font-weight: 400;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
     overflow-wrap: anywhere;
-    color: #334155;
 }
 
 .article-page .article-meta {
@@ -55,8 +56,8 @@
     margin-top: 32px;
     padding-top: 28px;
     border-top: 1px solid var(--color-border);
-    color: #334155;
-    font-family: Arial, sans-serif;
+    color: var(--color-text);
+    font-family: inherit;
     font-size: 16px;
     font-weight: 400;
     line-height: 1.5;
@@ -79,7 +80,7 @@
 }
 
 .like-text {
-    color: #475569;
+    color: var(--color-muted);
 }
 
 .like-dislike {
@@ -97,7 +98,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
     background-color: var(--color-background);
-    color: #334155;
+    color: var(--color-text);
     cursor: pointer;
 }
 
@@ -138,7 +139,7 @@
 }
 
 .comment-form label {
-    color: #334155;
+    color: var(--color-text);
     font-size: 14px;
     font-weight: 600;
 }
@@ -168,7 +169,7 @@
 
 .comment {
     padding: 18px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--color-border);
     border-radius: 14px;
     background-color: var(--color-background);
 }
@@ -192,7 +193,7 @@
 }
 
 .comment-content {
-    color: #334155;
+    color: var(--color-text);
     line-height: 1.6;
     overflow-wrap: anywhere;
 }
@@ -225,4 +226,88 @@
         width: 100%;
         margin-left: 0;
     }
+}
+
+.article-page .article-cover {
+    display: block;
+    width: 100%;
+    max-height: 340px;
+    margin: 0 0 24px;
+    border-radius: 12px;
+    object-fit: cover;
+}
+
+/* ---------- Оформление в духе Хабра ---------- */
+
+.article-page .moderation-note {
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background-color: #fff3d6;
+    color: #7a5410;
+    font-size: 13px;
+}
+
+.article-page .moderation-note--rejected {
+    background-color: #fde3de;
+    color: #8f2a18;
+}
+
+.article-page .byline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.article-page .byline-avatar {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #8fae96, #3b5a42);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.article-page .byline-author {
+    color: var(--color-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.article-page .byline-time {
+    color: var(--color-muted);
+    font-size: 12.5px;
+}
+
+.article-page .facts {
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+
+.article-page .hubs {
+    margin-bottom: 10px;
+    font-size: 13px;
+}
+
+.article-page .hubs a {
+    color: var(--color-primary);
+    text-decoration: none;
+}
+
+.article-page .tags {
+    margin-bottom: 20px;
+}
+
+.article-page .tag {
+    font-size: 12px;
+}
+
+.article-page .article-cover {
+    max-height: 480px;
+    margin-top: 6px;
 }

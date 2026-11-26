@@ -1,0 +1,35 @@
+{% set TONES = {'Питание': 'moss', 'Биомеханика': 'graphite', 'Биохимия': 'steel', 'Физиология': 'slate', 'Исследования': 'stone'} %}
+
+{# Время чтения: ~180 слов в минуту, минимум 1 минута #}
+{% macro reading_minutes(article) -%}
+    {{- [1, ((article.content.split() | length) / 180) | round(0, 'ceil') | int] | max -}}
+{%- endmacro %}
+
+{% macro article_card(article) %}
+    {% set tone = TONES.get(article.category, 'stone') %}
+    <article class="card" data-category="{{ article.category }}">
+        <a class="card-visual card-visual--{{ tone }}" href="/article/{{ article.article_id }}" aria-label="{{ article.title }}">
+            {% if article.cover %}<img src="/static/uploads/covers/{{ article.cover }}" alt="" loading="lazy">{% endif %}
+            <span class="card-tag">{{ article.category }}</span>
+        </a>
+        <div class="card-body">
+            <div class="card-facts">
+                {% if article.difficulty %}<span class="fact fact--{{ article.difficulty }}">{{ DIFFICULTY_LABELS[article.difficulty] }}</span>{% endif %}
+                <span class="fact">{{ reading_minutes(article) }} мин</span>
+                <span class="fact">{{ article.created_at | time_ago }}</span>
+            </div>
+            <h3 class="card-title"><a href="/article/{{ article.article_id }}">{{ article.title }}</a></h3>
+            <p class="card-excerpt">{% if article.preview %}{{ article.preview }}{% else %}{{ article.content[:130] }}{% if article.content|length > 130 %}…{% endif %}{% endif %}</p>
+            {% if article.tags %}<div class="tags tags--card">{% for tag in article.tags[:3] %}<span class="tag">{{ tag }}</span>{% endfor %}</div>{% endif %}
+            <div class="card-meta">
+                <a href="/user/profile/{{ article.author_username }}">{{ article.author_nickname }}</a>
+                <span class="card-stats">
+                    <span title="Просмотры">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>{{ article.views }}
+                    </span>
+                    <span>♥ {{ article.likes }}</span>
+                </span>
+            </div>
+        </div>
+    </article>
+{% endmacro %}

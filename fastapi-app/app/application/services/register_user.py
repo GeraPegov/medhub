@@ -11,8 +11,16 @@ class UserRegistrationService:
 
     async def execute(self, user_data: UserDTO) -> None:
         if await self.user_repo.get_by_email(user_data.email):
-            restored = await self.user_repo.restore_deleted_by_email(user_data.email)
-            if restored:
+            raise UserAlreadyExistsError
+
+        deleted_user = await self.user_repo.get_deleted_by_email(user_data.email)
+        if deleted_user is not None:
+            # Удалённый аккаунт восстанавливает только владелец:
+            # пароль из формы должен совпасть с сохранённым.
+            if deleted_user.password_hash and self.auth_service.verify_password(
+                user_data.password, deleted_user.password_hash
+            ):
+                await self.user_repo.restore_deleted_by_email(user_data.email)
                 return
             raise UserAlreadyExistsError
 

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 
@@ -7,7 +7,8 @@ from app.infrastructure.config import settings
 
 class JWTHandler:
     def create_token(self, user_id: int) -> str:
-        expire = datetime.now() + timedelta(
+        # python-jose трактует naive datetime как UTC, поэтому время задаётся явно в UTC.
+        expire = datetime.now(UTC) + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
 

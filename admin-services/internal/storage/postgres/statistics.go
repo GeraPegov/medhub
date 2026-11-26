@@ -9,7 +9,7 @@ import (
 
 func (r *Repository) QuantityArticles(ctx context.Context, dateFrom time.Time, dateTo time.Time) (int, error) {
 	var quantityArticles int
-	err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM articles WHERE created_at >= $1 and created_at < $2", dateFrom, dateTo).Scan(&quantityArticles)
+	err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM articles WHERE status = 'published' AND created_at >= $1 AND created_at < $2", dateFrom, dateTo).Scan(&quantityArticles)
 	if err != nil {
 		slog.ErrorContext(
 			ctx,
@@ -41,7 +41,7 @@ func (r *Repository) PopularityCategory(ctx context.Context, dateFrom time.Time,
 	rows, err := r.pool.Query(ctx, `
 		SELECT category, COUNT(id)
 		FROM articles
-		WHERE created_at >= $1 AND created_at < $2
+		WHERE status = 'published' AND created_at >= $1 AND created_at < $2
 		GROUP BY category
 		ORDER BY COUNT(id) DESC
 		LIMIT 3
@@ -90,7 +90,7 @@ func (r *Repository) PopularityAuthors(ctx context.Context, dateFrom time.Time, 
 		SELECT COUNT(articles.id), user_id, users.unique_username
 		FROM articles
 		JOIN users ON articles.user_id = users.id
-		WHERE articles.created_at >= $1 AND articles.created_at < $2
+		WHERE articles.status = 'published' AND articles.created_at >= $1 AND articles.created_at < $2
 		GROUP BY articles.user_id, users.unique_username
 		ORDER BY COUNT(articles.id) DESC
 		LIMIT 3

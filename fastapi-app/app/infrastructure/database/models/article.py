@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncAttrs
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 class Article(Base, AsyncAttrs):
     __tablename__ = "articles"
     __table_args__ = (
+        Index("ix_articles_status", "status"),
         Index(
             "ix_articles_title_trgm",
             "title",
@@ -38,6 +40,18 @@ class Article(Base, AsyncAttrs):
         nullable=False,
     )
     category: Mapped[str] = mapped_column(String(64), nullable=False)
+    cover: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    preview: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    tags: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb"), nullable=False
+    )
+    difficulty: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="published", server_default="published", nullable=False
+    )
+    views: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     like: Mapped[int] = mapped_column(
         Integer,
         default=0,

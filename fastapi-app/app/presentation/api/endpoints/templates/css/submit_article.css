@@ -38,3 +38,25 @@
         width: 100%;
     }
 }
+
+.cover-preview {
+    display: block;
+    max-width: 100%;
+    max-height: 200px;
+    margin-top: 8px;
+    border-radius: 10px;
+    object-fit: cover;
+}
+
+.cover-preview[hidden] {
+    display: none;
+}
+
+.form-group input[type="file"] {
+    padding: 9px 11px;
+    font-size: 12px;
+}
+
+.preview-input {
+    min-height: 90px;
+}

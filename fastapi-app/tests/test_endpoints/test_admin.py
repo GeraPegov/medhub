@@ -346,3 +346,164 @@ async def test_articles_page_forwards_date_and_links_to_article(monkeypatch):
     assert 'name="public_date"' in response.text
     assert 'type="date"' in response.text
     assert 'value="2026-09-27"' in response.text
+
+
+def build_admin_app() -> FastAPI:
+    app = FastAPI()
+    app.add_middleware(SessionMiddleware, secret_key="test-session-secret")
+    app.include_router(admin.router)
+    return app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/admin", "/admin/users", "/admin/articles"])
+@pytest.mark.parametrize("upstream_status", [401, 403])
+async def test_admin_pages_redirect_to_login_when_token_is_rejected(
+    monkeypatch, path: str, upstream_status: int
+):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        return upstream_status, {"detail_error": "invalid or expired token"}
+
+    monkeypatch.setattr(admin, "request_admin_api", request_admin_api)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=build_admin_app()),
+        base_url="http://testserver",
+        follow_redirects=False,
+    ) as client:
+        client.cookies.set("admin_access_token", "expired-token")
+        response = await client.get(path)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/login"
+
+
+@pytest.mark.asyncio
+async def test_admin_pages_redirect_to_login_without_cookie_and_skip_admin_api(
+    monkeypatch,
+):
+    request_admin_api = AsyncMock()
+    monkeypatch.setattr(admin, "request_admin_api", request_admin_api)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=build_admin_app()),
+        base_url="http://testserver",
+        follow_redirects=False,
+    ) as client:
+        response = await client.get("/admin")
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/login"
+    request_admin_api.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_redirects_to_login_when_token_is_rejected(monkeypatch):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        return 401, {"detail_error": "invalid or expired token"}
+
+    monkeypatch.setattr(admin, "request_admin_api", request_admin_api)
+    cached_article_service = AsyncMock(spec=CachedArticleService)
+    app = build_admin_app()
+    app.dependency_overrides[admin.get_cached_article_service] = lambda: (
+        cached_article_service
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+        follow_redirects=False,
+    ) as client:
+        client.cookies.set("admin_access_token", "expired-token")
+        page = await client.get("/admin/login")
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+        response = await client.post("/admin/articles/7", data={"csrf_token": csrf})
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/login"
+    cached_article_service.invalidate_article.assert_not_awaited()
+
+
+async def post_admin_login(monkeypatch, upstream):
+    monkeypatch.setattr(admin, "request_admin_api", upstream)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=build_admin_app()),
+        base_url="http://testserver",
+        follow_redirects=False,
+    ) as client:
+        page = await client.get("/admin/login")
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+        return await client.post(
+            "/admin/login",
+            data={"csrf_token": csrf, "login": "admin", "password": "secret"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_admin_login_returns_bad_gateway_when_admin_api_is_down(monkeypatch):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        raise AdminApiUnavailableError
+
+    response = await post_admin_login(monkeypatch, request_admin_api)
+
+    assert response.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_admin_login_sets_cookie_for_valid_credentials(monkeypatch):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        assert (method, path) == ("POST", "/admin/login")
+        assert kwargs["json"] == {"login": "admin", "password": "secret"}
+        return 200, {"access_token": "jwt", "token_type": "Bearer"}
+
+    response = await post_admin_login(monkeypatch, request_admin_api)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin"
+    assert "admin_access_token=jwt" in response.headers["set-cookie"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upstream_status", [401, 403])
+async def test_admin_login_rejects_wrong_credentials(monkeypatch, upstream_status):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        return upstream_status, {"detail_error": "invalid credentails"}
+
+    response = await post_admin_login(monkeypatch, request_admin_api)
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [{}, {"access_token": ""}, ["not", "a", "dict"]])
+async def test_admin_login_returns_bad_gateway_for_invalid_success_body(
+    monkeypatch, payload
+):
+    async def request_admin_api(method: str, path: str, **kwargs):
+        return 200, payload
+
+    response = await post_admin_login(monkeypatch, request_admin_api)
+
+    assert response.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_request_admin_api_wraps_timeout_in_unavailable_error(monkeypatch):
+    class TimingOutSession:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc_info):
+            return False
+
+        def request(self, *args, **kwargs):
+            raise TimeoutError
+
+    monkeypatch.setattr(admin.aiohttp, "ClientSession", TimingOutSession)
+
+    with pytest.raises(AdminApiUnavailableError):
+        await admin.request_admin_api("GET", "/admin/users", headers_data={})

@@ -358,3 +358,35 @@ async def test_delete_profile_raises_for_missing_user(db_session: AsyncSession):
 
     with pytest.raises(NotFoundUserError):
         await repository.delete_profile(999_999)
+
+
+@pytest.mark.asyncio
+async def test_get_by_email_hides_deleted_user(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = UserRepository(db_session)
+    email = test_user1.email
+    await repository.delete_profile(test_user1.id)
+
+    user = await repository.get_by_email(email)
+
+    assert user is None
+
+
+@pytest.mark.asyncio
+async def test_get_deleted_by_email_returns_only_deleted_user(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = UserRepository(db_session)
+    email = test_user1.email
+    user_id = test_user1.id
+    password_hash = test_user1.password_hash
+
+    assert await repository.get_deleted_by_email(email) is None
+
+    await repository.delete_profile(user_id)
+    deleted = await repository.get_deleted_by_email(email)
+
+    assert deleted is not None
+    assert deleted.user_id == user_id
+    assert deleted.password_hash == password_hash

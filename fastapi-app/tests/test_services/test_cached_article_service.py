@@ -81,6 +81,12 @@ async def test_get_article_from_repository(
         "article_id": 7,
         "likes": 5,
         "dislikes": 2,
+        "cover": "",
+        "preview": "",
+        "tags": "[]",
+        "difficulty": "",
+        "status": "published",
+        "views": 0,
     }
 
     cache_repository.get_cached_article.assert_awaited_once_with(article.article_id)
@@ -112,6 +118,12 @@ async def test_update_article_refreshes_cache(
         "article_id": 7,
         "likes": 5,
         "dislikes": 2,
+        "cover": "",
+        "preview": "",
+        "tags": "[]",
+        "difficulty": "",
+        "status": "published",
+        "views": 0,
     }
 
     cache_repository.delete_article.assert_awaited_once_with(article.article_id)

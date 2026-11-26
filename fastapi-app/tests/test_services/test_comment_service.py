@@ -2,11 +2,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.application.services import comment_service as comment_service_module
 from app.application.services.comment_service import CommentService
-from app.domain.exceptions import NotFoundUserError
+from app.domain.exceptions import NotFoundUserError, PublicationLimitError
 from app.domain.interfaces.comment_repository import ICommentRepository
 from app.domain.interfaces.logic_repository import ILogicRepository
 from app.domain.interfaces.user_repository import IUserRepository
+from app.infrastructure.limiter_client import LimiterDecision
 
 
 @pytest.fixture
@@ -88,3 +90,41 @@ async def test_delete_does_not_delete_when_user_is_missing(
         await service.delete(comment_id=13, user_id=42)
 
     comment_repository.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_when_limiter_reports_limit_reached(
+    monkeypatch,
+    service: CommentService,
+    comment_repository: AsyncMock,
+    logic_repository: AsyncMock,
+):
+    monkeypatch.setattr(
+        comment_service_module,
+        "check_limit",
+        AsyncMock(return_value=LimiterDecision.LIMITED),
+    )
+
+    with pytest.raises(PublicationLimitError):
+        await service.create(article_id=7, content="Comment", user_id=42)
+
+    logic_repository.can_publish_comment_today.assert_not_awaited()
+    comment_repository.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_falls_back_to_sql_check_when_limiter_is_unknown(
+    monkeypatch,
+    service: CommentService,
+    comment_repository: AsyncMock,
+    logic_repository: AsyncMock,
+):
+    check_limit = AsyncMock(return_value=LimiterDecision.UNKNOWN)
+    monkeypatch.setattr(comment_service_module, "check_limit", check_limit)
+    comment_repository.create.return_value = 13
+
+    result = await service.create(article_id=7, content="Comment", user_id=42)
+
+    assert result == 13
+    check_limit.assert_awaited_once_with("/limiter/42/7/comments")
+    logic_repository.can_publish_comment_today.assert_awaited_once_with(42, 7)

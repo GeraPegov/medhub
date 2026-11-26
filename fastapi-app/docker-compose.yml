@@ -31,6 +31,7 @@ services:
     environment:
       PROD_DB_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/medhub?sslmode=disable
       SECRET_KEY: ${SECRET_KEY_GO}
+      ADMIN_REGISTRATION_TOKEN: ${ADMIN_REGISTRATION_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -53,6 +54,8 @@ services:
         condition: service_healthy
       admin:
         condition: service_started
+    volumes:
+      - uploads_data:/app/app/presentation/api/endpoints/templates/uploads
     ports:
       - ${MAIN_PORT}
     restart: unless-stopped
@@ -60,4 +63,5 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:
 

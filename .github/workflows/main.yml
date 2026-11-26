@@ -6,6 +6,25 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Общие настройки FastAPI: pydantic-settings требует все поля Settings,
+# а файла .env в CI нет.
+env:
+  SECRET_KEY: ci-only-secret-key
+  SECRET_KEY_GO: ci-only-go-secret-key
+  SECRET_KEY_MIDDLEWARE: ci-only-session-secret-key
+  ALGORITHM: HS256
+  ACCESS_TOKEN_EXPIRE_MINUTES: 60
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: postgres
+  ADMIN_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
+  TEST_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/testmedhub
+  TEST_DB_URL_FOR_ADMIN_SERVICES: postgresql://postgres:postgres@localhost:5432/test_admin_services
+  ADMIN_API_URL: http://127.0.0.1:8001
+  ADMIN_PORT: "8001:8001"
+  MAIN_PORT: "8000:8000"
+  HOST_REDIS: localhost
+  PORT_REDIS: 6379
+
 jobs:
   python:
     name: Python lint and tests
@@ -37,17 +56,8 @@ jobs:
           --health-retries 10
 
     env:
-      SECRET_KEY: ci-only-secret-key
-      ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: 60
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: testmedhub
-      ADMIN_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
       PROD_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/testmedhub
-      TEST_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/testmedhub
-      HOST_REDIS: localhost
-      PORT_REDIS: 6379
 
     defaults:
       run:
@@ -82,13 +92,53 @@ jobs:
     name: Go tests
     runs-on: ubuntu-latest
 
-    defaults:
-      run:
-        working-directory: admin-services
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_admin_services
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d test_admin_services"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8.6.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_DB: test_admin_services
+      # Alembic берёт адрес базы из PROD_DB_URL.
+      PROD_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/test_admin_services
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fastapi-app/pyproject.toml
+
+      - name: Apply database migrations
+        working-directory: fastapi-app
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          alembic upgrade head
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -96,5 +146,13 @@ jobs:
           go-version-file: admin-services/go.mod
           cache-dependency-path: admin-services/go.sum
 
+      - name: Run go vet
+        working-directory: admin-services
+        run: go vet ./...
+
       - name: Run tests
-        run: go test ./...
+        working-directory: admin-services
+        env:
+          # Go PostgreSQL-тесты читают TEST_DB_URL в формате pgx.
+          TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/test_admin_services?sslmode=disable
+        run: go test -p 1 ./...

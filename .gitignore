@@ -40,3 +40,5 @@ dist/
 
 # Local Go build caches
 /.gocache*/
+# Загруженные пользователями обложки
+fastapi-app/app/presentation/api/endpoints/templates/uploads/

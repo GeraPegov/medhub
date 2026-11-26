@@ -4,7 +4,7 @@ import secrets
 from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.application.dto.article_auth_dto import UserDTO
@@ -18,14 +18,14 @@ from app.domain.exceptions import (
     UsernameAlreadyExistsError,
 )
 from app.presentation.api.helpers import ensure_csrf_token
+from app.presentation.api.templating import create_templates
 from app.presentation.dependencies.auth import (
     get_auth_login,
     get_auth_registration,
 )
-from app.presentation.dependencies.parse_user import parse_auth_form
 
 router = APIRouter()
-templates = Jinja2Templates("app/presentation/api/endpoints/templates/html")
+templates = create_templates()
 logger = logging.getLogger(__name__)
 
 
@@ -98,15 +98,28 @@ async def page_of_register(request: Request):
     return templates.TemplateResponse(request=request, name="register.html")
 
 
+def validation_error_message(error: ValidationError) -> str:
+    messages = [
+        str(item["msg"]).removeprefix("Value error, ") for item in error.errors()
+    ]
+    return "; ".join(messages) or "Некорректно введённые данные"
+
+
 @router.post("/auth/register")
 async def register(
     request: Request,
     csrf_token: str = Form(...),
-    user_data: UserDTO = Depends(parse_auth_form),
+    email: str = Form(...),
+    password: str = Form(...),
+    nickname: str = Form(...),
+    username: str = Form(...),
     registration_service: UserRegistrationService = Depends(get_auth_registration),
 ):
     try:
         await check_csrf_token(request, csrf_token)
+        user_data = UserDTO(
+            email=email, password=password, username=username, nickname=nickname
+        )
         await registration_service.execute(user_data)
         logger.info("Зарегистрирован новый пользователь")
         return RedirectResponse(url="/auth", status_code=303)
@@ -143,11 +156,11 @@ async def register(
             context={"error": "Не удалось завершить регистрацию. Попробуйте позже."},
             status_code=500,
         )
-    except ValueError:
-        logger.warning("Регистрация отклонена из-за некорректных данных")
+    except ValidationError as error:
+        logger.info("Регистрация отклонена из-за некорректных данных")
         return templates.TemplateResponse(
             request=request,
             name="register.html",
-            context={"error": "Некорректно введенные данные"},
-            status_code=500,
+            context={"error": validation_error_message(error)},
+            status_code=422,
         )

@@ -13,6 +13,28 @@ from app.infrastructure.database.repositories.comment_repository import (
 from app.infrastructure.database.repositories.user_repository import UserRepository
 
 
+def article_cache_data(article: ArticleReadModel) -> dict:
+    """Плоский словарь для Redis-хеша; значения только строки и числа."""
+    return {
+        "unique_username": article.author_username,
+        "title": article.title,
+        "content": article.content,
+        "user_id": article.user_id,
+        "nickname": article.author_nickname,
+        "created_at": article.created_at.timestamp(),
+        "category": article.category,
+        "article_id": article.article_id,
+        "likes": article.likes,
+        "dislikes": article.dislikes,
+        "cover": article.cover or "",
+        "preview": article.preview or "",
+        "tags": json.dumps(article.tags, ensure_ascii=False),
+        "difficulty": article.difficulty or "",
+        "status": article.status,
+        "views": article.views,
+    }
+
+
 class BaseCachedService:
     def __init__(self, cache: CachedRepository):
         self.cache = cache
@@ -141,19 +163,9 @@ class CachedArticleService(BaseCachedService):
         if cached_article:
             return cached_article
 
+        # если статьи нет в кэше, берём её из БД и сохраняем словарь data в кэш
         article = await self.article_repository.get_by_id(article_id)
-        data = {
-            "unique_username": article.author_username,
-            "title": article.title,
-            "content": article.content,
-            "user_id": article.user_id,
-            "nickname": article.author_nickname,
-            "created_at": article.created_at.timestamp(),
-            "category": article.category,
-            "article_id": article.article_id,
-            "likes": article.likes,
-            "dislikes": article.dislikes,
-        }
+        data = article_cache_data(article)
         await self._set_cache(
             record_selection="article",
             unique_record_identifier=article_id,
@@ -164,23 +176,18 @@ class CachedArticleService(BaseCachedService):
 
     async def update_article(self, article: ArticleReadModel) -> None:
         await self.cache.delete_article(article.article_id)
-        data = {
-            "unique_username": article.author_username,
-            "title": article.title,
-            "content": article.content,
-            "user_id": article.user_id,
-            "nickname": article.author_nickname,
-            "created_at": article.created_at.timestamp(),
-            "category": article.category,
-            "article_id": article.article_id,
-            "likes": article.likes,
-            "dislikes": article.dislikes,
-        }
+        data = article_cache_data(article)
         await self._set_cache(
             record_selection="article",
             unique_record_identifier=article.article_id,
             record_details=data,
         )
+
+    async def get_views(self, article_id: int) -> int:
+        return await self.article_repository.get_views(article_id)
+
+    async def record_view(self, article_id: int, viewer: str) -> int:
+        return await self.article_repository.record_view(article_id, viewer)
 
     async def invalidate_article(self, article_id: int) -> None:
         await self.cache.delete_article(article_id)

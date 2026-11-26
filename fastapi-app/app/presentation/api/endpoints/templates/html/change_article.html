@@ -16,7 +16,7 @@
                     <h1 class="page-title">Изменить статью</h1>
                     <p class="page-description">Обновите нужные поля и сохраните изменения.</p>
             </header>
-            <form action="/article/change/{{ article.article_id }}/access" method="POST">
+            <form action="/article/change/{{ article.article_id }}/access" method="POST" enctype="multipart/form-data">
                 <input
                     type="hidden"
                     name="csrf_token"
@@ -44,13 +44,49 @@
                         required
                     >
                         <option value="">Выберите категорию</option>
-                        <option value="Медицина">Медицина</option>
-                        <option value="Спорт">Спорт</option>
-                        <option value="Биохимия">Биохимия</option>
-                        <option value="Физиология">Физиология</option>
-                        <option value="другое">Другое</option>
+                        <option value="Питание"{% if article.category == "Питание" %} selected{% endif %}>Питание</option>
+                        <option value="Физиология"{% if article.category == "Физиология" %} selected{% endif %}>Физиология</option>
+                        <option value="Биохимия"{% if article.category == "Биохимия" %} selected{% endif %}>Биохимия</option>
+                        <option value="Биомеханика"{% if article.category == "Биомеханика" %} selected{% endif %}>Биомеханика</option>
+                        <option value="Исследования"{% if article.category == "Исследования" %} selected{% endif %}>Исследования</option>
                     </select>
                 </div>
+
+
+                <div class="form-group">
+                    <label for="tags">Теги (через запятую, до 5):</label>
+                    <input
+                        type="text"
+                        id="tags"
+                        name="tags"
+                        maxlength="150"
+                        placeholder="Например: сон, режим, кейс"
+                        value="{{ article.tags | join(", ") }}"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="cover">Обложка:{% if article.cover %} (загрузите новую, чтобы заменить){% endif %}</label>
+                    {% if article.cover %}<img class="cover-preview" src="/static/uploads/covers/{{ article.cover }}" alt="Текущая обложка">{% endif %}
+                    <input type="file" id="cover" name="cover" accept="image/jpeg,image/png,image/webp" onchange="previewCover(this)">
+                    <span class="counter">JPG, PNG или WebP, до 2 МБ</span>
+                    <img id="cover-preview" class="cover-preview" alt="" hidden>
+                </div>
+
+                <div class="form-group">
+                    <label for="preview">Превью — о чём статья (коротко):</label>
+                    <textarea
+                        id="preview"
+                        name="preview"
+                        class="preview-input"
+                        minlength="10"
+                        maxlength="300"
+                        required
+                        oninput="updateCounter('preview', 'previewCounter', 300)"
+                    >{{ article.preview }}</textarea>
+                    <span id="previewCounter" class="counter">0/300</span>
+                </div>
+
                 <div class="form-group">
                     <label for="content">Текст статьи:</label>
                     <textarea 
@@ -76,6 +112,13 @@
 
 {% block scripts %}
     <script>
+        function previewCover(input) {
+            const preview = document.getElementById('cover-preview');
+            const file = input.files && input.files[0];
+            if (!file) { preview.hidden = true; return; }
+            preview.src = URL.createObjectURL(file);
+            preview.hidden = false;
+        }
         function updateCounter(inputId, counterId, maxLength) {
             const input = document.getElementById(inputId);
             const counter = document.getElementById(counterId);

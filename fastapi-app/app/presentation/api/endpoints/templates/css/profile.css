@@ -27,7 +27,7 @@
     height: 74px;
     place-items: center;
     border-radius: 50%;
-    background-color: #dbeafe;
+    background-color: #e3e9e2;
     color: var(--color-primary);
     font-weight: 700;
     overflow: hidden;
@@ -82,12 +82,12 @@
 }
 
 .unsubscribe-user-btn {
-    background-color: #475569;
+    background-color: var(--color-muted);
 }
 
 .delete-profile,
 .exit-profile {
-    color: #60a5fa;
+    color: var(--color-primary);
     font-size: 14px;
     text-decoration: none;
 }
@@ -104,15 +104,15 @@
     border: 1px solid var(--color-border);
     border-radius: 999px;
     background-color: var(--color-white);
-    color: #334155;
+    color: var(--color-text);
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
 }
 
 .action-btn:hover {
-    border-color: #93c5fd;
-    background-color: #eff6ff;
+    border-color: var(--color-border);
+    background-color: var(--color-page);
     color: var(--color-primary);
 }
 
@@ -172,7 +172,7 @@
 
 .profile-page .article-content {
     margin-top: 20px;
-    color: #334155;
+    color: var(--color-text);
     line-height: 1.7;
     overflow-wrap: anywhere;
 }
@@ -198,7 +198,7 @@
 }
 
 .profile-page .comment-content {
-    color: #334155;
+    color: var(--color-text);
     line-height: 1.6;
     overflow-wrap: anywhere;
 }
@@ -282,9 +282,25 @@
 .exit-profile-btn {
     padding: 6px 10px;
     border-radius: var(--radius-control);
-    background-color: #60a5fa;
+    background-color: var(--color-primary);
     color: var(--color-white);
     font-weight: 700;
     text-decoration: none;
     cursor: pointer;
+}
+
+.status-badge {
+    display: inline-block;
+    margin-bottom: 10px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    background-color: #fff3d6;
+    color: #7a5410;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.status-badge--rejected {
+    background-color: #fde3de;
+    color: #8f2a18;
 }

@@ -25,6 +25,14 @@ from app.presentation.dependencies.cache import (
 from app.presentation.dependencies.current_user import get_current_user
 
 
+@pytest.fixture(autouse=True)
+def covers_dir(tmp_path, monkeypatch):
+    from app.infrastructure import cover_storage
+
+    monkeypatch.setattr(cover_storage, "COVERS_DIR", tmp_path / "covers")
+    return tmp_path / "covers"
+
+
 @pytest.fixture
 def article() -> ArticleReadModel:
     return ArticleReadModel(
@@ -72,7 +80,9 @@ def article_service() -> AsyncMock:
 
 @pytest.fixture
 def cached_article_service() -> AsyncMock:
-    return AsyncMock(spec=CachedArticleService)
+    service = AsyncMock(spec=CachedArticleService)
+    service.get_views.return_value = 0
+    return service
 
 
 @pytest.fixture
@@ -124,6 +134,7 @@ def valid_article_form(csrf_token: str) -> dict[str, str]:
     return {
         "csrf_token": csrf_token,
         "title": "Updated article",
+        "preview": "A short summary of the updated article.",
         "content": "A sufficiently detailed updated body.",
         "category": "Research",
     }
@@ -523,7 +534,11 @@ async def test_create_article_submits_valid_dto_and_redirects_to_profile(
     token = await get_csrf_token(client)
     article_service.submit_article.return_value = article
 
-    response = await client.post("/article/submit/add", data=valid_article_form(token))
+    response = await client.post(
+        "/article/submit/add",
+        data=valid_article_form(token),
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
 
     assert response.status_code == 303
     assert response.headers["location"] == "/user/profile/author"
@@ -542,7 +557,11 @@ async def test_create_article_returns_429_when_daily_limit_is_reached(
     token = await get_csrf_token(client)
     article_service.submit_article.return_value = None
 
-    response = await client.post("/article/submit/add", data=valid_article_form(token))
+    response = await client.post(
+        "/article/submit/add",
+        data=valid_article_form(token),
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
 
     assert response.status_code == 429
     assert "Достигнут дневной лимит" in response.text
@@ -575,3 +594,193 @@ async def test_create_article_rejects_invalid_dto_before_service_call(
 
     assert response.status_code == 422
     article_service.submit_article.assert_not_awaited()
+
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+
+@pytest.mark.asyncio
+async def test_create_article_rejects_non_image_cover_without_saving(
+    article_client, article_service: AsyncMock
+):
+    client, _ = article_client
+    csrf_token = await get_csrf_token(client)
+
+    response = await client.post(
+        "/article/submit/add",
+        data=valid_article_form(csrf_token),
+        files={"cover": ("cover.png", b"not an image", "image/png")},
+    )
+
+    assert response.status_code == 422
+    article_service.submit_article.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_article_saves_cover_and_passes_name_to_service(
+    article_client, article_service: AsyncMock, monkeypatch, tmp_path
+):
+    from app.infrastructure import cover_storage
+
+    monkeypatch.setattr(cover_storage, "COVERS_DIR", tmp_path)
+    article_service.submit_article.return_value = 7
+    client, _ = article_client
+    csrf_token = await get_csrf_token(client)
+
+    response = await client.post(
+        "/article/submit/add",
+        data=valid_article_form(csrf_token),
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
+
+    assert response.status_code == 303
+    cover_name = article_service.submit_article.await_args.kwargs["cover"]
+    assert cover_name.endswith(".png")
+    assert (tmp_path / cover_name).exists()
+
+
+@pytest.mark.asyncio
+async def test_create_article_removes_cover_file_when_limit_is_reached(
+    article_client, article_service: AsyncMock, monkeypatch, tmp_path
+):
+    from app.domain.exceptions import PublicationLimitError
+    from app.infrastructure import cover_storage
+
+    monkeypatch.setattr(cover_storage, "COVERS_DIR", tmp_path)
+    article_service.submit_article.side_effect = PublicationLimitError
+    client, _ = article_client
+    csrf_token = await get_csrf_token(client)
+
+    response = await client.post(
+        "/article/submit/add",
+        data=valid_article_form(csrf_token),
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
+
+    assert response.status_code == 422
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_create_article_requires_cover(
+    article_client, article_service: AsyncMock
+):
+    client, _ = article_client
+    token = await get_csrf_token(client)
+
+    response = await client.post("/article/submit/add", data=valid_article_form(token))
+
+    assert response.status_code == 422
+    assert "обложк" in response.text.lower()
+    article_service.submit_article.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_article_requires_preview(
+    article_client, article_service: AsyncMock
+):
+    client, _ = article_client
+    token = await get_csrf_token(client)
+    form = valid_article_form(token)
+    del form["preview"]
+
+    response = await client.post(
+        "/article/submit/add",
+        data=form,
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
+
+    assert response.status_code == 422
+    article_service.submit_article.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_article_passes_preview_and_tags_to_service(
+    article_client, article_service: AsyncMock
+):
+    article_service.submit_article.return_value = 7
+    client, _ = article_client
+    token = await get_csrf_token(client)
+
+    response = await client.post(
+        "/article/submit/add",
+        data={**valid_article_form(token), "tags": "sleep, routine"},
+        files={"cover": ("cover.png", PNG_BYTES, "image/png")},
+    )
+
+    assert response.status_code == 303
+    dto = article_service.submit_article.await_args.args[0]
+    assert dto.preview == "A short summary of the updated article."
+    assert dto.tags == ["sleep", "routine"]
+
+
+@pytest.mark.asyncio
+async def test_pending_article_is_hidden_from_other_readers(
+    article_client, article: ArticleReadModel, cached_article_service: AsyncMock
+):
+    client, auth_state = article_client
+    auth_state["user"] = None
+    cached_article_service.get_article.return_value = replace(article, status="pending")
+
+    response = await client.get(f"/article/{article.article_id}")
+
+    assert response.status_code == 404
+    cached_article_service.record_view.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_pending_article_is_visible_to_its_author_without_counting_view(
+    article_client,
+    article: ArticleReadModel,
+    cached_article_service: AsyncMock,
+    cached_comment_service: AsyncMock,
+):
+    client, _ = article_client
+    cached_comment_service.get_comments_for_article.return_value = []
+    cached_article_service.get_article.return_value = replace(article, status="pending")
+
+    response = await client.get(f"/article/{article.article_id}")
+
+    assert response.status_code == 200
+    assert "на модерации" in response.text.lower()
+    cached_article_service.record_view.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_published_article_counts_unique_view_for_other_readers(
+    article_client,
+    article: ArticleReadModel,
+    cached_article_service: AsyncMock,
+    cached_comment_service: AsyncMock,
+):
+    client, auth_state = article_client
+    auth_state["user"] = None
+    cached_comment_service.get_comments_for_article.return_value = []
+    cached_article_service.get_article.return_value = article
+    cached_article_service.record_view.return_value = 99
+
+    response = await client.get(f"/article/{article.article_id}")
+
+    assert response.status_code == 200
+    viewer = cached_article_service.record_view.await_args.args[1]
+    assert viewer.startswith("a:")
+    assert ">99<" in response.text.replace(" ", "").replace("\n", "")
+
+
+@pytest.mark.asyncio
+async def test_author_sees_fresh_view_counter_instead_of_cached_value(
+    article_client,
+    article: ArticleReadModel,
+    cached_article_service: AsyncMock,
+    cached_comment_service: AsyncMock,
+):
+    client, _ = article_client
+    cached_comment_service.get_comments_for_article.return_value = []
+    cached_article_service.get_article.return_value = replace(article, views=0)
+    cached_article_service.get_views.return_value = 42
+
+    response = await client.get(f"/article/{article.article_id}")
+
+    assert response.status_code == 200
+    assert "42" in response.text
+    cached_article_service.record_view.assert_not_awaited()
