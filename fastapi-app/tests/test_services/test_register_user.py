@@ -3,9 +3,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from app.application.dto.article_auth_dto import UserDTO
-from app.application.services.register_user import UserRegistrationService
+from app.application.services.register_service import UserRegistrationService
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import UserAlreadyExistsError, UsernameAlreadyExistsError
+from app.domain.interfaces.security_service import ISecurityService
 from app.domain.interfaces.user_repository import IUserRepository
 
 
@@ -13,22 +14,25 @@ from app.domain.interfaces.user_repository import IUserRepository
 def user_repository() -> AsyncMock:
     repository = AsyncMock(spec=IUserRepository)
     repository.get_by_email.return_value = None
-    repository.get_deleted_by_email.return_value = None
     repository.get_by_username.return_value = None
     return repository
 
 
 @pytest.fixture
-def auth_service() -> Mock:
-    service = Mock()
-    service.hash_password.return_value = "new-hash"
-    service.verify_password.return_value = False
+def security_service() -> Mock:
+    service = Mock(spec=ISecurityService)
+    service.hash_password.return_value = "argon2-hash"
     return service
 
 
 @pytest.fixture
-def service(user_repository: AsyncMock, auth_service: Mock) -> UserRegistrationService:
-    return UserRegistrationService(user_repository, auth_service)
+def service(
+    user_repository: AsyncMock, security_service: Mock
+) -> UserRegistrationService:
+    return UserRegistrationService(
+        user_repo=user_repository,
+        auth_service=security_service,
+    )
 
 
 @pytest.fixture
@@ -54,26 +58,41 @@ def existing_user() -> UserEntity:
 
 
 @pytest.mark.asyncio
-async def test_registers_new_user(
-    service: UserRegistrationService, user_repository: AsyncMock, dto: UserDTO
+async def test_registers_new_user_with_hashed_password(
+    service: UserRegistrationService,
+    user_repository: AsyncMock,
+    security_service: Mock,
+    dto: UserDTO,
 ):
     await service.execute(dto)
 
+    security_service.hash_password.assert_called_once_with("Str0ngPassw0rd")
     user_repository.create.assert_awaited_once_with(
         {
             "unique_username": "reader",
-            "password_hash": "new-hash",
+            "password_hash": "argon2-hash",
             "email": "reader@example.com",
             "nickname": "Reader",
         }
     )
-    user_repository.restore_deleted_by_email.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_rejects_email_of_active_user(
+async def test_plain_password_is_never_stored(
+    service: UserRegistrationService, user_repository: AsyncMock, dto: UserDTO
+):
+    await service.execute(dto)
+
+    stored = user_repository.create.await_args.args[0]
+    assert stored["password_hash"] != dto.password
+    assert dto.password == "Str0ngPassw0rd"
+
+
+@pytest.mark.asyncio
+async def test_rejects_email_of_existing_user_without_hashing(
     service: UserRegistrationService,
     user_repository: AsyncMock,
+    security_service: Mock,
     existing_user: UserEntity,
     dto: UserDTO,
 ):
@@ -82,51 +101,21 @@ async def test_rejects_email_of_active_user(
     with pytest.raises(UserAlreadyExistsError):
         await service.execute(dto)
 
-    user_repository.restore_deleted_by_email.assert_not_awaited()
+    security_service.hash_password.assert_not_called()
     user_repository.create.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_restores_deleted_account_only_with_original_password(
+async def test_rejects_taken_username_without_hashing(
     service: UserRegistrationService,
     user_repository: AsyncMock,
-    auth_service: Mock,
-    existing_user: UserEntity,
+    security_service: Mock,
     dto: UserDTO,
-):
-    user_repository.get_deleted_by_email.return_value = existing_user
-    auth_service.verify_password.return_value = True
-
-    await service.execute(dto)
-
-    auth_service.verify_password.assert_called_once_with(dto.password, "old-hash")
-    user_repository.restore_deleted_by_email.assert_awaited_once_with(dto.email)
-    user_repository.create.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_does_not_restore_deleted_account_with_other_password(
-    service: UserRegistrationService,
-    user_repository: AsyncMock,
-    existing_user: UserEntity,
-    dto: UserDTO,
-):
-    user_repository.get_deleted_by_email.return_value = existing_user
-
-    with pytest.raises(UserAlreadyExistsError):
-        await service.execute(dto)
-
-    user_repository.restore_deleted_by_email.assert_not_awaited()
-    user_repository.create.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_rejects_taken_username(
-    service: UserRegistrationService, user_repository: AsyncMock, dto: UserDTO
 ):
     user_repository.get_by_username.return_value = object()
 
     with pytest.raises(UsernameAlreadyExistsError):
         await service.execute(dto)
 
+    security_service.hash_password.assert_not_called()
     user_repository.create.assert_not_awaited()

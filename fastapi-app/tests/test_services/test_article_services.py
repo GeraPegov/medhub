@@ -41,7 +41,7 @@ def article() -> ArticleReadModel:
 def service(
     article_repository: AsyncMock, logic_repository: AsyncMock
 ) -> ArticleService:
-    return ArticleService(article_repository, logic_repository)
+    return ArticleService(article_repository, logic_repository, AsyncMock())
 
 
 @pytest.mark.asyncio
@@ -53,7 +53,7 @@ async def test_submit_article_saves_complete_mapping_when_limit_allows(
 ):
     monkeypatch.setattr(
         article_service_module,
-        "check_limit",
+        "check_article_limit",
         AsyncMock(return_value=LimiterDecision.UNKNOWN),
     )
     dto = ArticleCreateDTO(
@@ -90,7 +90,7 @@ async def test_submit_article_does_not_save_when_daily_limit_is_reached(
 ):
     monkeypatch.setattr(
         article_service_module,
-        "check_limit",
+        "check_article_limit",
         AsyncMock(return_value=LimiterDecision.UNKNOWN),
     )
     dto = ArticleCreateDTO(
@@ -145,7 +145,6 @@ async def test_change_article_maps_dto_and_forwards_identity(
         ("search_by_category", "search_by_category", ("Research",), ["article"]),
         ("show_all_articles", "all", (), ["article"]),
         ("search_by_title", "search_by_title", ("evidence",), ["article"]),
-        ("get_by_id", "get_by_id", (7,), "article"),
         ("liked_articles_by_user", "liked_articles_by_user", (42,), ["article"]),
     ],
 )
@@ -174,7 +173,7 @@ async def test_submit_article_saves_without_sql_check_when_limiter_allows(
     logic_repository: AsyncMock,
 ):
     check_limit = AsyncMock(return_value=LimiterDecision.ALLOWED)
-    monkeypatch.setattr(article_service_module, "check_limit", check_limit)
+    monkeypatch.setattr(article_service_module, "check_article_limit", check_limit)
     dto = ArticleCreateDTO(
         title="Test article",
         preview="Short summary of the article.",
@@ -186,7 +185,7 @@ async def test_submit_article_saves_without_sql_check_when_limiter_allows(
     result = await service.submit_article(dto, user_id=42)
 
     assert result == 7
-    check_limit.assert_awaited_once_with("/limiter/42/articles")
+    check_limit.assert_awaited_once_with(42)
     logic_repository.can_publish_article_today.assert_not_awaited()
 
 
@@ -199,7 +198,7 @@ async def test_submit_article_rejects_when_limiter_reports_limit_reached(
 ):
     monkeypatch.setattr(
         article_service_module,
-        "check_limit",
+        "check_article_limit",
         AsyncMock(return_value=LimiterDecision.LIMITED),
     )
     dto = ArticleCreateDTO(
@@ -249,7 +248,7 @@ async def test_submit_article_passes_preview_tags_and_cover(
 ):
     monkeypatch.setattr(
         article_service_module,
-        "check_limit",
+        "check_article_limit",
         AsyncMock(return_value=LimiterDecision.ALLOWED),
     )
     dto = ArticleCreateDTO(

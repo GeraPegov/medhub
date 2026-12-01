@@ -692,3 +692,56 @@
     .stat:nth-child(3) { border-left: 0; }
     .stat:nth-child(n + 3) { border-top: 1px solid var(--color-page); }
 }
+
+/* ---------- Вопрос нейросети ---------- */
+
+.ai-ask {
+    margin-top: 40px;
+    padding: 28px 32px;
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    background-color: var(--color-surface);
+}
+
+.ai-ask-title {
+    margin: 0 0 16px;
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+}
+
+.ai-ask-form {
+    border: 1px solid var(--color-border);
+    background-color: var(--color-page);
+    box-shadow: none;
+}
+
+.ai-ask-form button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.ai-answer {
+    margin-top: 16px;
+    padding: 16px 18px;
+    border-radius: var(--radius-card);
+    background-color: var(--color-page);
+    font-size: 14px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ai-answer[hidden] {
+    display: none;
+}
+
+.ai-answer--error {
+    color: var(--color-danger);
+}
+
+@media (max-width: 640px) {
+    .ai-ask {
+        padding: 20px 16px;
+    }
+}

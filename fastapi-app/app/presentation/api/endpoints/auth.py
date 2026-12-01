@@ -1,14 +1,17 @@
 import logging
 import secrets
 
-from fastapi import APIRouter, Depends, Form, Request, Response
-from fastapi.responses import RedirectResponse
+import httpx
+from fastapi import APIRouter, Body, Depends, Form, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import ValidationError
+from pydantic import EmailStr, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.application.dto.article_auth_dto import UserDTO
-from app.application.services.register_user import UserRegistrationService
+from app.application.services.cache_service import CachedAuthService
+from app.application.services.mail_service import MailService
+from app.application.services.register_service import UserRegistrationService
 from app.application.services.security.login_user import UserAuthenticationService
 from app.domain.exceptions import (
     NotFoundUserError,
@@ -22,7 +25,9 @@ from app.presentation.api.templating import create_templates
 from app.presentation.dependencies.auth import (
     get_auth_login,
     get_auth_registration,
+    get_mail_service,
 )
+from app.presentation.dependencies.cache import get_cached_auth_service
 
 router = APIRouter()
 templates = create_templates()
@@ -138,7 +143,9 @@ async def register(
         return templates.TemplateResponse(
             request=request,
             name="register.html",
-            context={"error": "Пользователь с таким email уже существует."},
+            context={
+                "error": "Пользователь с таким email уже существует. Если аккаунт был удалён, напишите администратору."
+            },
             status_code=409,
         )
     except UsernameAlreadyExistsError:
@@ -164,3 +171,30 @@ async def register(
             context={"error": validation_error_message(error)},
             status_code=422,
         )
+
+
+@router.post("/auth/send-code")
+async def send_code(
+    request: Request,
+    email: EmailStr = Body(..., embed=True),
+    mail_service: MailService = Depends(get_mail_service),
+    cache_service: CachedAuthService = Depends(get_cached_auth_service),
+):
+    try:
+        code = await mail_service.send_code(email)
+    except httpx.HTTPError:
+        logger.exception("Не удалось отправить письмо с кодом подтверждения")
+        return JSONResponse(
+            {"error": "Не удалось отправить письмо. Попробуйте позже."},
+            status_code=502,
+        )
+
+    if not await cache_service.ticket_with_email_and_code(code, email):
+        logger.error("Не удалось сохранить код подтверждения в Redis")
+        return JSONResponse(
+            {"error": "Сервис временно недоступен. Попробуйте позже."},
+            status_code=503,
+        )
+
+    # сам код наружу не отдаём: он есть только в письме
+    return {"status": "sent"}

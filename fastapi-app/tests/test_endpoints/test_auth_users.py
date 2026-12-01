@@ -7,15 +7,13 @@ from httpx import ASGITransport, AsyncClient
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.application.services.article_service import ArticleService
-from app.application.services.cache_service import CachedUserService
-from app.application.services.register_user import UserRegistrationService
+from app.application.services.register_service import UserRegistrationService
 from app.application.services.user_service import UserService
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import NotFoundUserError
 from app.presentation.api.endpoints import auth, pages, users
 from app.presentation.dependencies.articles import get_article_service
 from app.presentation.dependencies.auth import get_auth_registration, get_user_service
-from app.presentation.dependencies.cache import get_cached_user_service
 from app.presentation.dependencies.current_user import get_current_user
 
 VALID_FORM = {
@@ -101,18 +99,18 @@ async def test_register_redirects_to_login_for_valid_form():
     assert response.status_code == 303
     assert response.headers["location"] == "/auth"
     registration.execute.assert_awaited_once()
+    # хеширует сервис регистрации, поэтому контроллер передаёт открытый пароль
+    assert registration.execute.await_args.args[0].password == VALID_FORM["password"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["subscribe", "unsubscribe"])
 async def test_subscription_redirects_anonymous_user_to_login(action: str):
     user_service = AsyncMock(spec=UserService)
-    cache_service = AsyncMock(spec=CachedUserService)
     app = build_app(
         {
             get_current_user: lambda: None,
             get_user_service: lambda: user_service,
-            get_cached_user_service: lambda: cache_service,
         }
     )
 
@@ -138,7 +136,6 @@ async def test_subscription_rejects_invalid_csrf_token(
         {
             get_current_user: lambda: current_user,
             get_user_service: lambda: user_service,
-            get_cached_user_service: lambda: AsyncMock(spec=CachedUserService),
         }
     )
 
@@ -187,11 +184,11 @@ async def test_liked_page_returns_not_found_for_unknown_user():
 
 @pytest.mark.asyncio
 async def test_delete_profile_clears_access_token_cookie(current_user: UserEntity):
-    cache_service = AsyncMock(spec=CachedUserService)
+    user_service = AsyncMock(spec=UserService)
     app = build_app(
         {
             get_current_user: lambda: current_user,
-            get_cached_user_service: lambda: cache_service,
+            get_user_service: lambda: user_service,
         }
     )
 
@@ -200,7 +197,7 @@ async def test_delete_profile_clears_access_token_cookie(current_user: UserEntit
         response = await client.post("/user/profile/delete", data={"csrf_token": csrf})
 
     assert response.status_code == 303
-    cache_service.delete_user.assert_awaited_once_with(current_user)
+    user_service.delete_profile.assert_awaited_once_with(current_user)
     set_cookie = response.headers.get("set-cookie", "")
     assert "access_token=" in set_cookie
     assert "Max-Age=0" in set_cookie
@@ -212,14 +209,107 @@ async def test_get_current_user_treats_deleted_user_as_anonymous():
         get_current_user as real_get_current_user,
     )
 
-    auth_service = type("Auth", (), {"verify_token": lambda self, token: 42})()
-    cached_user_service = AsyncMock(spec=CachedUserService)
-    cached_user_service.get_user.side_effect = NotFoundUserError
+    security_service = type("Security", (), {"verify_token": lambda self, token: 42})()
+    user_service = AsyncMock(spec=UserService)
+    user_service.get_user.side_effect = NotFoundUserError
 
     result = await real_get_current_user(
         access_token="valid-token",
-        auth_service=auth_service,
-        cached_user_service=cached_user_service,
+        security_service=security_service,
+        user_service=user_service,
     )
 
     assert result is None
+
+
+# ---------- /auth/send-code ----------
+
+
+def send_code_app(mail_service, cache_service):
+    from app.presentation.dependencies.auth import get_mail_service
+    from app.presentation.dependencies.cache import get_cached_auth_service
+
+    return build_app(
+        {
+            get_mail_service: lambda: mail_service,
+            get_cached_auth_service: lambda: cache_service,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_send_code_sends_mail_stores_ticket_and_hides_the_code():
+    from app.application.services.cache_service import CachedAuthService
+    from app.application.services.mail_service import MailService
+
+    mail_service = AsyncMock(spec=MailService)
+    mail_service.send_code.return_value = "123456"
+    cache_service = AsyncMock(spec=CachedAuthService)
+    cache_service.ticket_with_email_and_code.return_value = True
+
+    async with make_client(send_code_app(mail_service, cache_service)) as client:
+        response = await client.post(
+            "/auth/send-code", json={"email": "reader@example.com"}
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "sent"}
+    assert "123456" not in response.text
+    mail_service.send_code.assert_awaited_once_with("reader@example.com")
+    cache_service.ticket_with_email_and_code.assert_awaited_once_with(
+        "123456", "reader@example.com"
+    )
+
+
+@pytest.mark.asyncio
+async def test_send_code_returns_bad_gateway_when_mail_provider_fails():
+    import httpx
+
+    from app.application.services.cache_service import CachedAuthService
+    from app.application.services.mail_service import MailService
+
+    mail_service = AsyncMock(spec=MailService)
+    mail_service.send_code.side_effect = httpx.ConnectError("no network")
+    cache_service = AsyncMock(spec=CachedAuthService)
+
+    async with make_client(send_code_app(mail_service, cache_service)) as client:
+        response = await client.post(
+            "/auth/send-code", json={"email": "reader@example.com"}
+        )
+
+    assert response.status_code == 502
+    cache_service.ticket_with_email_and_code.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_send_code_returns_unavailable_when_ticket_cannot_be_stored():
+    from app.application.services.cache_service import CachedAuthService
+    from app.application.services.mail_service import MailService
+
+    mail_service = AsyncMock(spec=MailService)
+    mail_service.send_code.return_value = "123456"
+    cache_service = AsyncMock(spec=CachedAuthService)
+    cache_service.ticket_with_email_and_code.return_value = False
+
+    async with make_client(send_code_app(mail_service, cache_service)) as client:
+        response = await client.post(
+            "/auth/send-code", json={"email": "reader@example.com"}
+        )
+
+    assert response.status_code == 503
+    assert "123456" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_send_code_rejects_invalid_email_without_sending_mail():
+    from app.application.services.cache_service import CachedAuthService
+    from app.application.services.mail_service import MailService
+
+    mail_service = AsyncMock(spec=MailService)
+    cache_service = AsyncMock(spec=CachedAuthService)
+
+    async with make_client(send_code_app(mail_service, cache_service)) as client:
+        response = await client.post("/auth/send-code", json={"email": "not-an-email"})
+
+    assert response.status_code == 422
+    mail_service.send_code.assert_not_awaited()

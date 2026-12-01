@@ -9,19 +9,13 @@ from httpx import ASGITransport, AsyncClient
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.application.services.article_service import ArticleService
-from app.application.services.cache_service import (
-    CachedArticleService,
-    CachedCommentService,
-)
+from app.application.services.comment_service import CommentService
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import NotFoundArticleError, ReactionAlreadyExistsError
 from app.domain.read_models import ArticleReadModel, CommentReadModel
 from app.presentation.api.endpoints import articles
 from app.presentation.dependencies.articles import get_article_service
-from app.presentation.dependencies.cache import (
-    get_cached_article_service,
-    get_cached_comment_service,
-)
+from app.presentation.dependencies.comments import get_comment_service
 from app.presentation.dependencies.current_user import get_current_user
 
 
@@ -75,27 +69,21 @@ def comment(article: ArticleReadModel) -> CommentReadModel:
 
 @pytest.fixture
 def article_service() -> AsyncMock:
-    return AsyncMock(spec=ArticleService)
-
-
-@pytest.fixture
-def cached_article_service() -> AsyncMock:
-    service = AsyncMock(spec=CachedArticleService)
+    service = AsyncMock(spec=ArticleService)
     service.get_views.return_value = 0
     return service
 
 
 @pytest.fixture
-def cached_comment_service() -> AsyncMock:
-    return AsyncMock(spec=CachedCommentService)
+def comment_service() -> AsyncMock:
+    return AsyncMock(spec=CommentService)
 
 
 @pytest.fixture
 async def article_client(
     current_user: UserEntity,
     article_service: AsyncMock,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     app = FastAPI()
     app.add_middleware(SessionMiddleware, secret_key="test-session-secret")
@@ -107,12 +95,7 @@ async def article_client(
 
     app.dependency_overrides[get_current_user] = override_current_user
     app.dependency_overrides[get_article_service] = lambda: article_service
-    app.dependency_overrides[get_cached_article_service] = lambda: (
-        cached_article_service
-    )
-    app.dependency_overrides[get_cached_comment_service] = lambda: (
-        cached_comment_service
-    )
+    app.dependency_overrides[get_comment_service] = lambda: comment_service
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -145,12 +128,12 @@ async def test_show_article_renders_article(
     article_client,
     article: ArticleReadModel,
     comment: CommentReadModel,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    article_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     client, _ = article_client
-    cached_article_service.get_article.return_value = article
-    cached_comment_service.get_comments_for_article.return_value = [comment]
+    article_service.get_by_id.return_value = article
+    comment_service.list_by_article_id.return_value = [comment]
 
     response = await client.get(f"/article/{article.article_id}")
 
@@ -161,26 +144,24 @@ async def test_show_article_renders_article(
     assert comment.author_nickname in response.text
     assert f"/user/profile/{comment.author_username}" in response.text
     assert f"/comments/{comment.id}/delete" in response.text
-    cached_article_service.get_article.assert_awaited_once_with(article.article_id)
-    cached_comment_service.get_comments_for_article.assert_awaited_once_with(
-        article.article_id
-    )
+    article_service.get_by_id.assert_awaited_once_with(article.article_id)
+    comment_service.list_by_article_id.assert_awaited_once_with(article.article_id)
 
 
 @pytest.mark.asyncio
 async def test_show_article_returns_404_without_side_effects_when_missing(
     article_client,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    article_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     client, _ = article_client
-    cached_article_service.get_article.side_effect = NotFoundArticleError
+    article_service.get_by_id.side_effect = NotFoundArticleError
 
     response = await client.get("/article/999999")
 
     assert response.status_code == 404
     assert "Статья не найдена" in response.text
-    cached_comment_service.get_comments_for_article.assert_not_awaited()
+    comment_service.list_by_article_id.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -188,7 +169,7 @@ async def test_delete_article_deletes_database_and_cache_for_authenticated_owner
     article_client,
     article: ArticleReadModel,
     current_user: UserEntity,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
@@ -199,7 +180,7 @@ async def test_delete_article_deletes_database_and_cache_for_authenticated_owner
 
     assert response.status_code == 303
     assert response.headers["location"] == "/user/profile/author"
-    cached_article_service.delete_article.assert_awaited_once_with(
+    article_service.delete_article.assert_awaited_once_with(
         article.article_id, current_user.user_id
     )
 
@@ -208,7 +189,7 @@ async def test_delete_article_deletes_database_and_cache_for_authenticated_owner
 async def test_delete_article_redirects_anonymous_user_without_deleting(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, auth_state = article_client
     auth_state["user"] = None
@@ -219,14 +200,14 @@ async def test_delete_article_redirects_anonymous_user_without_deleting(
 
     assert response.status_code == 303
     assert response.headers["location"] == "/auth"
-    cached_article_service.delete_article.assert_not_awaited()
+    article_service.delete_article.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_delete_article_rejects_invalid_csrf_before_deleting(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, _ = article_client
 
@@ -236,25 +217,25 @@ async def test_delete_article_rejects_invalid_csrf_before_deleting(
 
     assert response.status_code == 403
     assert "Невалидный CSRF-токен" in response.text
-    cached_article_service.delete_article.assert_not_awaited()
+    article_service.delete_article.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_delete_article_returns_404_and_preserves_cache_when_database_misses(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
-    cached_article_service.delete_article.side_effect = NotFoundArticleError
+    article_service.delete_article.side_effect = NotFoundArticleError
 
     response = await client.post(
         f"/article/delete/{article.article_id}", data={"csrf_token": token}
     )
 
     assert response.status_code == 404
-    cached_article_service.delete_article.assert_awaited_once()
+    article_service.delete_article.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -327,7 +308,6 @@ async def test_final_change_updates_article_and_cache(
     article: ArticleReadModel,
     current_user: UserEntity,
     article_service: AsyncMock,
-    cached_article_service: AsyncMock,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
@@ -350,7 +330,6 @@ async def test_final_change_updates_article_and_cache(
     assert dto.category == "Research"
     assert article_id == article.article_id
     assert user_id == current_user.user_id
-    cached_article_service.update_article.assert_awaited_once_with(updated)
 
 
 @pytest.mark.asyncio
@@ -358,7 +337,6 @@ async def test_final_change_does_not_touch_cache_when_article_is_missing(
     article_client,
     article: ArticleReadModel,
     article_service: AsyncMock,
-    cached_article_service: AsyncMock,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
@@ -370,7 +348,6 @@ async def test_final_change_does_not_touch_cache_when_article_is_missing(
     )
 
     assert response.status_code == 404
-    cached_article_service.update_article.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -378,11 +355,11 @@ async def test_reaction_returns_updated_counters(
     article_client,
     article: ArticleReadModel,
     current_user: UserEntity,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
-    cached_article_service.add_reaction.return_value = {"likes": 4, "dislikes": 1}
+    article_service.add_reaction.return_value = {"likes": 4, "dislikes": 1}
 
     response = await client.post(
         f"/article/like/{article.article_id}", headers={"X-CSRF-Token": token}
@@ -390,7 +367,7 @@ async def test_reaction_returns_updated_counters(
 
     assert response.status_code == 200
     assert response.json() == {"likes": 4, "dislikes": 1}
-    cached_article_service.add_reaction.assert_awaited_once_with(
+    article_service.add_reaction.assert_awaited_once_with(
         article_id=article.article_id,
         user_id=current_user.user_id,
         reaction="like",
@@ -408,14 +385,14 @@ async def test_reaction_returns_updated_counters(
 async def test_reaction_maps_domain_errors_to_http_responses(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
     error: type[Exception],
     status_code: int,
     message: str,
 ):
     client, _ = article_client
     token = await get_csrf_token(client)
-    cached_article_service.add_reaction.side_effect = error
+    article_service.add_reaction.side_effect = error
 
     response = await client.post(
         f"/article/like/{article.article_id}", headers={"X-CSRF-Token": token}
@@ -429,7 +406,7 @@ async def test_reaction_maps_domain_errors_to_http_responses(
 async def test_reaction_requires_authentication(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, auth_state = article_client
     auth_state["user"] = None
@@ -439,14 +416,14 @@ async def test_reaction_requires_authentication(
     )
 
     assert response.status_code == 401
-    cached_article_service.add_reaction.assert_not_awaited()
+    article_service.add_reaction.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_reaction_rejects_invalid_csrf(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
+    article_service: AsyncMock,
 ):
     client, _ = article_client
 
@@ -456,7 +433,7 @@ async def test_reaction_rejects_invalid_csrf(
     )
 
     assert response.status_code == 403
-    cached_article_service.add_reaction.assert_not_awaited()
+    article_service.add_reaction.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -716,53 +693,53 @@ async def test_create_article_passes_preview_and_tags_to_service(
 
 @pytest.mark.asyncio
 async def test_pending_article_is_hidden_from_other_readers(
-    article_client, article: ArticleReadModel, cached_article_service: AsyncMock
+    article_client, article: ArticleReadModel, article_service: AsyncMock
 ):
     client, auth_state = article_client
     auth_state["user"] = None
-    cached_article_service.get_article.return_value = replace(article, status="pending")
+    article_service.get_by_id.return_value = replace(article, status="pending")
 
     response = await client.get(f"/article/{article.article_id}")
 
     assert response.status_code == 404
-    cached_article_service.record_view.assert_not_awaited()
+    article_service.record_view.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_pending_article_is_visible_to_its_author_without_counting_view(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    article_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     client, _ = article_client
-    cached_comment_service.get_comments_for_article.return_value = []
-    cached_article_service.get_article.return_value = replace(article, status="pending")
+    comment_service.list_by_article_id.return_value = []
+    article_service.get_by_id.return_value = replace(article, status="pending")
 
     response = await client.get(f"/article/{article.article_id}")
 
     assert response.status_code == 200
     assert "на модерации" in response.text.lower()
-    cached_article_service.record_view.assert_not_awaited()
+    article_service.record_view.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_published_article_counts_unique_view_for_other_readers(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    article_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     client, auth_state = article_client
     auth_state["user"] = None
-    cached_comment_service.get_comments_for_article.return_value = []
-    cached_article_service.get_article.return_value = article
-    cached_article_service.record_view.return_value = 99
+    comment_service.list_by_article_id.return_value = []
+    article_service.get_by_id.return_value = article
+    article_service.record_view.return_value = 99
 
     response = await client.get(f"/article/{article.article_id}")
 
     assert response.status_code == 200
-    viewer = cached_article_service.record_view.await_args.args[1]
+    viewer = article_service.record_view.await_args.args[1]
     assert viewer.startswith("a:")
     assert ">99<" in response.text.replace(" ", "").replace("\n", "")
 
@@ -771,16 +748,16 @@ async def test_published_article_counts_unique_view_for_other_readers(
 async def test_author_sees_fresh_view_counter_instead_of_cached_value(
     article_client,
     article: ArticleReadModel,
-    cached_article_service: AsyncMock,
-    cached_comment_service: AsyncMock,
+    article_service: AsyncMock,
+    comment_service: AsyncMock,
 ):
     client, _ = article_client
-    cached_comment_service.get_comments_for_article.return_value = []
-    cached_article_service.get_article.return_value = replace(article, views=0)
-    cached_article_service.get_views.return_value = 42
+    comment_service.list_by_article_id.return_value = []
+    article_service.get_by_id.return_value = replace(article, views=0)
+    article_service.get_views.return_value = 42
 
     response = await client.get(f"/article/{article.article_id}")
 
     assert response.status_code == 200
     assert "42" in response.text
-    cached_article_service.record_view.assert_not_awaited()
+    article_service.record_view.assert_not_awaited()

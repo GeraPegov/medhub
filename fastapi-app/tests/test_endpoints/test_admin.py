@@ -7,12 +7,9 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.application.services.cache_service import (
-    CachedArticleService,
-    CachedCommentService,
-    CachedUserService,
-)
+from app.application.services.article_service import ArticleService
 from app.application.services.comment_service import CommentService
+from app.application.services.user_service import UserService
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import (
     AdminApiUnavailableError,
@@ -99,8 +96,8 @@ async def test_user_delete_returns_not_found_response(monkeypatch):
     request = SimpleNamespace(
         cookies={"admin_access_token": "token"}, session={"csrf_token": "valid"}
     )
-    cached_user_service = AsyncMock(spec=CachedUserService)
-    cached_user_service.get_user.return_value = UserEntity(
+    user_service = AsyncMock(spec=UserService)
+    user_service.get_user.return_value = UserEntity(
         user_id=1,
         email="user@example.com",
         unique_username="user",
@@ -112,11 +109,11 @@ async def test_user_delete_returns_not_found_response(monkeypatch):
         request,
         user_id=1,
         csrf_token="valid",
-        cached_user_service=cached_user_service,
+        user_service=user_service,
     )
 
     assert response.status_code == 404
-    cached_user_service.invalidate_user.assert_not_awaited()
+    user_service.invalidate_user.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -130,8 +127,8 @@ async def test_check_token_returns_bad_gateway_when_admin_api_is_unavailable(
     request = SimpleNamespace(
         cookies={"admin_access_token": "token"}, session={"csrf_token": "valid"}
     )
-    cached_user_service = AsyncMock(spec=CachedUserService)
-    cached_user_service.get_user.return_value = UserEntity(
+    user_service = AsyncMock(spec=UserService)
+    user_service.get_user.return_value = UserEntity(
         user_id=1,
         email="user@example.com",
         unique_username="user",
@@ -143,11 +140,11 @@ async def test_check_token_returns_bad_gateway_when_admin_api_is_unavailable(
         request,
         user_id=1,
         csrf_token="valid",
-        cached_user_service=cached_user_service,
+        user_service=user_service,
     )
 
     assert response.status_code == 502
-    cached_user_service.invalidate_user.assert_not_awaited()
+    user_service.invalidate_user.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -166,22 +163,22 @@ async def test_admin_user_delete_invalidates_cache_without_second_database_delet
         nickname="User",
         subscriptions=[],
     )
-    cached_user_service = AsyncMock(spec=CachedUserService)
-    cached_user_service.get_user.return_value = user
+    user_service = AsyncMock(spec=UserService)
+    user_service.get_user.return_value = user
 
     response = await admin.user_delete(
         request,
         user_id=1,
         csrf_token="valid",
-        cached_user_service=cached_user_service,
+        user_service=user_service,
     )
 
     assert response.status_code == 303
     delete_admin_api.assert_awaited_once_with(
         "/admin/users/1", {"Authorization": "Bearer token"}
     )
-    cached_user_service.invalidate_user.assert_awaited_once_with(user)
-    cached_user_service.delete_user.assert_not_awaited()
+    user_service.invalidate_user.assert_awaited_once_with(user)
+    user_service.delete_profile.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -193,21 +190,21 @@ async def test_admin_article_delete_invalidates_article_and_comments_cache(
     request = SimpleNamespace(
         cookies={"admin_access_token": "token"}, session={"csrf_token": "valid"}
     )
-    cached_article_service = AsyncMock(spec=CachedArticleService)
+    article_service = AsyncMock(spec=ArticleService)
 
     response = await admin.article_delete(
         request,
         article_id=7,
         csrf_token="valid",
-        cached_article_service=cached_article_service,
+        article_service=article_service,
     )
 
     assert response.status_code == 303
     delete_admin_api.assert_awaited_once_with(
         "/admin/articles/7", {"Authorization": "Bearer token"}
     )
-    cached_article_service.invalidate_article.assert_awaited_once_with(7)
-    cached_article_service.delete_article.assert_not_awaited()
+    article_service.invalidate_article.assert_awaited_once_with(7)
+    article_service.delete_article.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -224,9 +221,8 @@ async def test_admin_post_rejects_invalid_csrf_without_calling_admin_api(
     monkeypatch, path: str, form_data: dict[str, str]
 ):
     delete_admin_api = AsyncMock()
-    cached_article_service = AsyncMock(spec=CachedArticleService)
-    cached_comment_service = AsyncMock(spec=CachedCommentService)
-    cached_user_service = AsyncMock(spec=CachedUserService)
+    article_service = AsyncMock(spec=ArticleService)
+    user_service = AsyncMock(spec=UserService)
     comment_service = AsyncMock(spec=CommentService)
     monkeypatch.setattr(admin, "delete_admin_api", delete_admin_api)
     client_session = Mock()
@@ -235,15 +231,8 @@ async def test_admin_post_rejects_invalid_csrf_without_calling_admin_api(
     app = FastAPI()
     app.add_middleware(SessionMiddleware, secret_key="test-session-secret")
     app.include_router(admin.router)
-    app.dependency_overrides[admin.get_cached_article_service] = lambda: (
-        cached_article_service
-    )
-    app.dependency_overrides[admin.get_cached_user_service] = lambda: (
-        cached_user_service
-    )
-    app.dependency_overrides[admin.get_cached_comment_service] = lambda: (
-        cached_comment_service
-    )
+    app.dependency_overrides[admin.get_article_service] = lambda: article_service
+    app.dependency_overrides[admin.get_user_service] = lambda: user_service
     app.dependency_overrides[admin.get_comment_service] = lambda: comment_service
 
     async with AsyncClient(
@@ -255,9 +244,9 @@ async def test_admin_post_rejects_invalid_csrf_without_calling_admin_api(
     assert response.status_code == 403
     assert "Невалидный CSRF-токен" in response.text
     delete_admin_api.assert_not_awaited()
-    cached_article_service.invalidate_article.assert_not_awaited()
-    cached_comment_service.invalidate_comments.assert_not_awaited()
-    cached_user_service.invalidate_user.assert_not_awaited()
+    article_service.invalidate_article.assert_not_awaited()
+    comment_service.invalidate_comments.assert_not_awaited()
+    user_service.invalidate_user.assert_not_awaited()
     client_session.assert_not_called()
 
 
@@ -276,7 +265,6 @@ async def test_comment_delete_form_sends_csrf_token(monkeypatch):
 
     delete_admin_api = AsyncMock()
     comment_service = AsyncMock(spec=CommentService)
-    cached_comment_service = AsyncMock(spec=CachedCommentService)
     comment_service.get_article_id.return_value = 7
     monkeypatch.setattr(admin, "get_admin_data", get_admin_data)
     monkeypatch.setattr(admin, "delete_admin_api", delete_admin_api)
@@ -285,9 +273,6 @@ async def test_comment_delete_form_sends_csrf_token(monkeypatch):
     app.add_middleware(SessionMiddleware, secret_key="test-session-secret")
     app.include_router(admin.router)
     app.dependency_overrides[admin.get_comment_service] = lambda: comment_service
-    app.dependency_overrides[admin.get_cached_comment_service] = lambda: (
-        cached_comment_service
-    )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
@@ -307,7 +292,7 @@ async def test_comment_delete_form_sends_csrf_token(monkeypatch):
         "/admin/comments/19", {"Authorization": "Bearer admin-token"}
     )
     comment_service.get_article_id.assert_awaited_once_with(19)
-    cached_comment_service.invalidate_comments.assert_awaited_once_with(7)
+    comment_service.invalidate_comments.assert_awaited_once_with(7)
 
 
 @pytest.mark.asyncio
@@ -403,11 +388,9 @@ async def test_admin_delete_redirects_to_login_when_token_is_rejected(monkeypatc
         return 401, {"detail_error": "invalid or expired token"}
 
     monkeypatch.setattr(admin, "request_admin_api", request_admin_api)
-    cached_article_service = AsyncMock(spec=CachedArticleService)
+    article_service = AsyncMock(spec=ArticleService)
     app = build_admin_app()
-    app.dependency_overrides[admin.get_cached_article_service] = lambda: (
-        cached_article_service
-    )
+    app.dependency_overrides[admin.get_article_service] = lambda: article_service
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -421,7 +404,7 @@ async def test_admin_delete_redirects_to_login_when_token_is_rejected(monkeypatc
 
     assert response.status_code == 303
     assert response.headers["location"] == "/admin/login"
-    cached_article_service.invalidate_article.assert_not_awaited()
+    article_service.invalidate_article.assert_not_awaited()
 
 
 async def post_admin_login(monkeypatch, upstream):

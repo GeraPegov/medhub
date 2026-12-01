@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 
 from app.application.services.article_service import ArticleService
-from app.application.services.cache_service import CachedUserService
 from app.application.services.comment_service import CommentService
 from app.application.services.user_service import UserService
 from app.domain.entities.user import UserEntity
@@ -14,7 +13,6 @@ from app.presentation.api.helpers import ensure_csrf_token, error_page
 from app.presentation.api.templating import create_templates
 from app.presentation.dependencies.articles import get_article_service
 from app.presentation.dependencies.auth import get_user_service
-from app.presentation.dependencies.cache import get_cached_user_service
 from app.presentation.dependencies.comments import get_comment_service
 from app.presentation.dependencies.current_user import (
     get_current_user,
@@ -30,12 +28,12 @@ logger = logging.getLogger(__name__)
 async def profile(
     request: Request,
     unique_username: str,
-    cache_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
     auth: UserEntity = Depends(get_current_user),
 ):
     try:
         ensure_csrf_token(request)
-        user = await cache_service.get_user(unique_username)
+        user = await user_service.get_user(unique_username)
         return templates.TemplateResponse(
             request=request,
             name="profile.html",
@@ -49,13 +47,13 @@ async def profile(
 async def articles(
     request: Request,
     unique_username: str,
-    cache_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
     article_service: ArticleService = Depends(get_article_service),
     auth: UserEntity = Depends(get_current_user),
 ):
     try:
         ensure_csrf_token(request)
-        user = await cache_service.get_user(unique_username)
+        user = await user_service.get_user(unique_username)
         is_owner = auth is not None and auth.user_id == user.user_id
         articles = await article_service.list_user_articles(
             user.user_id, include_unpublished=is_owner
@@ -73,13 +71,13 @@ async def articles(
 async def comments(
     request: Request,
     unique_username: str,
-    cache_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
     comment_service: CommentService = Depends(get_comment_service),
     auth: UserEntity = Depends(get_current_user),
 ):
     try:
         ensure_csrf_token(request)
-        user = await cache_service.get_user(unique_username)
+        user = await user_service.get_user(unique_username)
         comments = await comment_service.show_by_author(user.user_id)
 
         return templates.TemplateResponse(
@@ -98,7 +96,6 @@ async def subscribe(
     csrf_token: str = Form(...),
     user_service: UserService = Depends(get_user_service),
     auth: UserEntity | None = Depends(get_current_user),
-    cache_service: CachedUserService = Depends(get_cached_user_service),
 ):
     if auth is None:
         return RedirectResponse("/auth", status_code=303)
@@ -108,7 +105,6 @@ async def subscribe(
             subscriber_id=auth.user_id, username_to_follow=unique_username
         )
         if user is not None:
-            await cache_service.update_user(user)
             logger.info(
                 "Пользователь подписался на автора: user_id=%s author=%s",
                 auth.user_id,
@@ -128,7 +124,6 @@ async def unsubscribe(
     csrf_token: str = Form(...),
     user_service: UserService = Depends(get_user_service),
     auth: UserEntity | None = Depends(get_current_user),
-    cache_service: CachedUserService = Depends(get_cached_user_service),
 ):
     if auth is None:
         return RedirectResponse("/auth", status_code=303)
@@ -138,7 +133,6 @@ async def unsubscribe(
             subscriber_id=auth.user_id, author_unique_username=unique_username
         )
         if user is not None:
-            await cache_service.update_user(user)
             logger.info(
                 "Пользователь отписался от автора: user_id=%s author=%s",
                 auth.user_id,
@@ -156,10 +150,10 @@ async def subscriptions(
     request: Request,
     unique_username: str,
     auth: UserEntity = Depends(get_current_user),
-    cache_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
 ):
     try:
-        user = await cache_service.get_user(unique_username)
+        user = await user_service.get_user(unique_username)
 
         return templates.TemplateResponse(
             request=request,
@@ -199,14 +193,14 @@ async def delete_profile(
     request: Request,
     csrf_token: str = Form(...),
     auth: UserEntity | None = Depends(get_current_user),
-    cached_user_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
 ):
     if auth is None:
         return RedirectResponse(url="/auth", status_code=303)
 
     try:
         await check_csrf_token(request, csrf_token)
-        await cached_user_service.delete_user(auth)
+        await user_service.delete_profile(auth)
         logger.info("Пользователь удалил профиль: user_id=%s", auth.user_id)
         response = RedirectResponse(url="/", status_code=303)
         response.delete_cookie(key="access_token", secure=True, httponly=True)

@@ -12,7 +12,7 @@ def user_repository() -> AsyncMock:
 
 @pytest.fixture
 async def service(user_repository: AsyncMock) -> UserService:
-    return UserService(user_repository)
+    return UserService(user_repository, AsyncMock())
 
 
 @pytest.mark.asyncio
@@ -44,9 +44,8 @@ async def test_create_user_complete_create_mapping(
         ("get_by_id", "get_by_id", (1,), "user"),
         ("get_by_email", "get_by_email", ("example@mail.com",), "user"),
         ("get_by_username", "get_by_username", ("example username",), "user"),
-        ("subscribe", "subscribe", (1, "example username"), "user"),
-        ("unsubscribe", "unsubscribe", (1, "example username"), "user"),
-        ("delete_profile", "delete_profile", (1,), None),
+        ("subscribe", "subscribe", (1, "example username"), None),
+        ("unsubscribe", "unsubscribe", (1, "example username"), None),
     ],
 )
 async def test_query_methods_delegate_without_changing_arguments(

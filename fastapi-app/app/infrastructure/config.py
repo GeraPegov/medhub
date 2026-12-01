@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     ADMIN_PORT: str
     MAIN_PORT: str
     TEST_DB_URL_FOR_ADMIN_SERVICES: str
+    RESEND_API_KEY: str
+    MAIL_FROM: str
+    SECRET_KEY_BY_CHECKING_TICKET: str
+    API_SECRET_CLOUD_LUNA: str
+    URL_CLOUD_RU: str
+    API_SECRET_CLOUD_QWEN: str
+
 
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 

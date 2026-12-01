@@ -6,12 +6,9 @@ import aiohttp
 from fastapi import APIRouter, Depends, Form, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.application.services.cache_service import (
-    CachedArticleService,
-    CachedCommentService,
-    CachedUserService,
-)
+from app.application.services.article_service import ArticleService
 from app.application.services.comment_service import CommentService
+from app.application.services.user_service import UserService
 from app.domain.article_meta import DIFFICULTY_LABELS, parse_tags
 from app.domain.exceptions import (
     AdminApiUnavailableError,
@@ -26,11 +23,8 @@ from app.infrastructure.config import settings
 from app.presentation.api.endpoints.auth import check_csrf_token
 from app.presentation.api.helpers import ensure_csrf_token, error_page
 from app.presentation.api.templating import create_templates
-from app.presentation.dependencies.cache import (
-    get_cached_article_service,
-    get_cached_comment_service,
-    get_cached_user_service,
-)
+from app.presentation.dependencies.articles import get_article_service
+from app.presentation.dependencies.auth import get_user_service
 from app.presentation.dependencies.comments import get_comment_service
 
 router = APIRouter()
@@ -280,14 +274,14 @@ async def user_delete(
     request: Request,
     user_id: int,
     csrf_token: str = Form(...),
-    cached_user_service: CachedUserService = Depends(get_cached_user_service),
+    user_service: UserService = Depends(get_user_service),
 ):
     try:
         await check_csrf_token(request, csrf_token)
         headers = admin_headers(request)
-        user = await cached_user_service.get_user(user_id)
+        user = await user_service.get_user(user_id)
         await delete_admin_api(f"/admin/users/{user_id}", headers)
-        await cached_user_service.invalidate_user(user)
+        await user_service.invalidate_user(user)
         logger.info("Администратор удалил пользователя: user_id=%s", user_id)
         return RedirectResponse("/admin/users", status_code=303)
     except NotValidCsrfTokenError:
@@ -343,12 +337,12 @@ async def article_delete(
     request: Request,
     article_id: int,
     csrf_token: str = Form(...),
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
+    article_service: ArticleService = Depends(get_article_service),
 ):
     try:
         await check_csrf_token(request, csrf_token)
         await delete_admin_api(f"/admin/articles/{article_id}", admin_headers(request))
-        await cached_article_service.invalidate_article(article_id)
+        await article_service.invalidate_article(article_id)
         logger.info("Администратор удалил статью: article_id=%s", article_id)
         return RedirectResponse("/admin/articles", status_code=303)
     except NotValidCsrfTokenError:
@@ -403,14 +397,13 @@ async def comment_delete(
     comment_id: int,
     csrf_token: str = Form(...),
     comment_service: CommentService = Depends(get_comment_service),
-    cached_comment_service: CachedCommentService = Depends(get_cached_comment_service),
 ):
     try:
         await check_csrf_token(request, csrf_token)
         headers = admin_headers(request)
         article_id = await comment_service.get_article_id(comment_id)
         await delete_admin_api(f"/admin/comments/{comment_id}", headers)
-        await cached_comment_service.invalidate_comments(article_id)
+        await comment_service.invalidate_comments(article_id)
         logger.info("Администратор удалил комментарий: comment_id=%s", comment_id)
         return RedirectResponse("/admin/comments", status_code=303)
     except NotValidCsrfTokenError:
@@ -506,7 +499,7 @@ async def moderation_decide(
     content: str = Form(""),
     tags: str = Form(""),
     difficulty: str = Form(""),
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
+    article_service: ArticleService = Depends(get_article_service),
 ):
     try:
         await check_csrf_token(request, csrf_token)
@@ -521,7 +514,7 @@ async def moderation_decide(
                 return moderation_article_not_found()
             if status != 204:
                 raise BadGatewayError(status)
-            await cached_article_service.invalidate_article(article_id)
+            await article_service.invalidate_article(article_id)
             logger.info("Модератор отклонил статью: article_id=%s", article_id)
             return RedirectResponse("/admin/moderation", status_code=303)
 
@@ -567,7 +560,7 @@ async def moderation_decide(
                 raise BadGatewayError(status)
             logger.info("Модератор опубликовал статью: article_id=%s", article_id)
 
-        await cached_article_service.invalidate_article(article_id)
+        await article_service.invalidate_article(article_id)
         if action == "publish":
             return RedirectResponse("/admin/moderation", status_code=303)
         return RedirectResponse(f"/admin/moderation/{article_id}", status_code=303)

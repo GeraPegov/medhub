@@ -1,0 +1,21 @@
+<section class="ai-ask" aria-labelledby="ai-ask-title">
+    <h2 class="ai-ask-title" id="ai-ask-title">Спросите нейросеть</h2>
+
+    <form class="hero-search ai-ask-form" id="ai-form" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.65a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+        <label class="visually-hidden" for="ai-question">Вопрос нейросети</label>
+        <input
+            id="ai-question"
+            type="search"
+            name="question"
+            placeholder="Например: как наладить режим сна?"
+            minlength="2"
+            maxlength="500"
+            autocomplete="off"
+            required
+        >
+        <button id="ai-submit" type="submit">Спросить</button>
+    </form>
+
+    <div class="ai-answer" id="ai-answer" aria-live="polite" hidden></div>
+</section>

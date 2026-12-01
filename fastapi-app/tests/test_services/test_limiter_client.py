@@ -9,7 +9,8 @@ from app.infrastructure.config import settings
 from app.infrastructure.limiter_client import (
     LIMITER_SCOPE,
     LimiterDecision,
-    check_limit,
+    check_article_limit,
+    check_comment_limit,
     create_service_token,
 )
 
@@ -51,7 +52,7 @@ async def test_check_limit_maps_go_status_to_decision(
 ):
     patch_request(monkeypatch, status=status)
 
-    assert await check_limit("/limiter/1/articles") is expected
+    assert await check_article_limit(1) is expected
 
 
 @pytest.mark.asyncio
@@ -61,7 +62,7 @@ async def test_check_limit_maps_go_status_to_decision(
 async def test_check_limit_is_unknown_when_service_is_unreachable(monkeypatch, error):
     patch_request(monkeypatch, error=error)
 
-    assert await check_limit("/limiter/1/articles") is LimiterDecision.UNKNOWN
+    assert await check_article_limit(1) is LimiterDecision.UNKNOWN
 
 
 @pytest.mark.asyncio
@@ -69,7 +70,7 @@ async def test_check_limit_sends_service_token_to_limiter_path(monkeypatch):
     calls: list = []
     patch_request(monkeypatch, status=204, calls=calls)
 
-    await check_limit("/limiter/42/7/comments")
+    await check_comment_limit(42, 7)
 
     method, url, kwargs = calls[0]
     assert method == "POST"
@@ -78,6 +79,16 @@ async def test_check_limit_sends_service_token_to_limiter_path(monkeypatch):
     assert scheme == "Bearer"
     claims = jwt.decode(token, settings.SECRET_KEY_GO, algorithms=["HS256"])
     assert claims["scope"] == LIMITER_SCOPE
+
+
+@pytest.mark.asyncio
+async def test_check_article_limit_uses_articles_route(monkeypatch):
+    calls: list = []
+    patch_request(monkeypatch, status=204, calls=calls)
+
+    assert await check_article_limit(42) is LimiterDecision.ALLOWED
+
+    assert calls[0][1] == f"{settings.ADMIN_API_URL}/limiter/42/articles"
 
 
 def test_service_token_is_short_lived_and_not_an_admin_token():

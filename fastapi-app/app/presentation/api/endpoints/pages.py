@@ -5,7 +5,7 @@ from app.application.services.article_service import ArticleService
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import NotValidCsrfTokenError
 from app.presentation.api.endpoints.auth import check_csrf_token
-from app.presentation.api.helpers import error_page
+from app.presentation.api.helpers import ensure_csrf_token, error_page
 from app.presentation.api.templating import create_templates
 from app.presentation.dependencies.articles import get_article_service
 from app.presentation.dependencies.current_user import get_current_user
@@ -20,6 +20,7 @@ async def home(
     current_user: UserEntity | None = Depends(get_current_user),
     article_service: ArticleService = Depends(get_article_service),
 ) -> Response:
+    ensure_csrf_token(request)
     articles = await article_service.show_all_articles()
 
     return templates.TemplateResponse(

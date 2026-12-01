@@ -179,7 +179,7 @@ async def test_delete_user(db_redis: Redis, db_session: AsyncSession, test_user1
     assert cache_user_before_delete is not None
     assert cache_user_before_delete.email == test_user1.email
 
-    await repository.delete_user(user)
+    await repository.delete_cache("user", user.user_id, user.unique_username)
     cache_user_after_delete = await repository.get_cached_user(test_user1.id)
     assert cache_user_after_delete is None
 
@@ -210,6 +210,6 @@ async def test_cache_comments_round_trip_and_delete(db_redis: Redis):
     assert cached_comments[0].created_at == created_at
     assert cached_comments[0].author_username == "author"
 
-    await repository.delete_comments(7)
+    await repository.delete_cache("comments", 7)
 
     assert await repository.get_cached_comments_for_article(7) is None

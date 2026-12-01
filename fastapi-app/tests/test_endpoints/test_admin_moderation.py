@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.application.services.cache_service import CachedArticleService
+from app.application.services.article_service import ArticleService
 from app.domain.exceptions import BadGatewayError
 from app.presentation.api.endpoints import admin
 
@@ -27,19 +27,17 @@ ARTICLE = {
 
 
 @pytest.fixture
-def cached_article_service() -> AsyncMock:
-    return AsyncMock(spec=CachedArticleService)
+def article_service() -> AsyncMock:
+    return AsyncMock(spec=ArticleService)
 
 
 @pytest.fixture
-def client_factory(cached_article_service):
+def client_factory(article_service):
     def build():
         app = FastAPI()
         app.add_middleware(SessionMiddleware, secret_key="test-session-secret")
         app.include_router(admin.router)
-        app.dependency_overrides[admin.get_cached_article_service] = lambda: (
-            cached_article_service
-        )
+        app.dependency_overrides[admin.get_article_service] = lambda: article_service
         client = AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://testserver",
@@ -137,7 +135,7 @@ async def test_missing_article_returns_404(monkeypatch, client_factory):
 
 @pytest.mark.asyncio
 async def test_publish_saves_edits_then_publishes_and_invalidates_cache(
-    monkeypatch, client_factory, cached_article_service
+    monkeypatch, client_factory, article_service
 ):
     calls = stub_admin_api(monkeypatch)
 
@@ -166,12 +164,12 @@ async def test_publish_saves_edits_then_publishes_and_invalidates_cache(
     assert sent["title"] == "Правленый заголовок"
     assert sent["tags"] == ["сон", "режим"]
     assert sent["difficulty"] == "medium"
-    cached_article_service.invalidate_article.assert_awaited_once_with(7)
+    article_service.invalidate_article.assert_awaited_once_with(7)
 
 
 @pytest.mark.asyncio
 async def test_publish_without_difficulty_shows_error_and_keeps_article_hidden(
-    monkeypatch, client_factory, cached_article_service
+    monkeypatch, client_factory, article_service
 ):
     stub_admin_api(
         monkeypatch,
@@ -194,7 +192,7 @@ async def test_publish_without_difficulty_shows_error_and_keeps_article_hidden(
 
     assert response.status_code == 422
     assert "Выберите уровень сложности" in response.text
-    cached_article_service.invalidate_article.assert_not_awaited()
+    article_service.invalidate_article.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -227,7 +225,7 @@ async def test_invalid_edits_are_reported_without_publishing(
 
 @pytest.mark.asyncio
 async def test_reject_calls_reject_endpoint(
-    monkeypatch, client_factory, cached_article_service
+    monkeypatch, client_factory, article_service
 ):
     calls = stub_admin_api(monkeypatch)
 
@@ -241,7 +239,7 @@ async def test_reject_calls_reject_endpoint(
     assert [(m, p) for m, p, _ in calls] == [
         ("POST", "/admin/moderation/articles/7/reject")
     ]
-    cached_article_service.invalidate_article.assert_awaited_once_with(7)
+    article_service.invalidate_article.assert_awaited_once_with(7)
 
 
 @pytest.mark.asyncio

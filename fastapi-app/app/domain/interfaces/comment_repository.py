@@ -1,15 +1,9 @@
 from abc import ABC, abstractmethod
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.domain.read_models import CommentReadModel
 
 
 class ICommentRepository(ABC):
-    @abstractmethod
-    def __init__(self, session: AsyncSession):
-        pass
-
     @abstractmethod
     async def list_by_article_id(
         self, article_id: int

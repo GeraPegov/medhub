@@ -1,10 +1,10 @@
 from app.domain.exceptions import NotFoundUserError, NotValidPasswordError
-from app.domain.interfaces.auth_service import IAuthService
+from app.domain.interfaces.security_service import ISecurityService
 from app.domain.interfaces.user_repository import IUserRepository
 
 
 class UserAuthenticationService:
-    def __init__(self, auth_service: IAuthService, user_repo: IUserRepository):
+    def __init__(self, auth_service: ISecurityService, user_repo: IUserRepository):
         self.user_repo = user_repo
         self.auth_service = auth_service
 

@@ -4,6 +4,11 @@
 
 {% block styles %}
     <link rel="stylesheet" href="/static/css/registration.css?v=2">
+    
+{% endblock %}
+
+{% block head_scripts %}
+    <script src="/static/js/send_code.js" defer></script>
 {% endblock %}
 
 {% block body %}
@@ -33,6 +38,7 @@
                         autocomplete="email"
                         required
                     >
+                    <button type="button" onclick="send_code()">Отправить код</button>
                 </div>
 
                 <div class="form-group">

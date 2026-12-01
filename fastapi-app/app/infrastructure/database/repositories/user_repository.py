@@ -1,7 +1,7 @@
 import logging
 
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.entities.user import UserEntity
@@ -35,31 +35,6 @@ class UserRepository(IUserRepository):
         user = user_db.scalar_one_or_none()
 
         return await self._to_entity(user) if user else None
-
-    async def get_deleted_by_email(self, email: str) -> UserEntity | None:
-        user_db = await self.session.execute(
-            select(User).where(User.email == email).where(User.is_deleted.is_(True))
-        )
-        user = user_db.scalar_one_or_none()
-
-        return await self._to_entity(user) if user else None
-
-    async def restore_deleted_by_email(self, email: str) -> bool:
-        # восстановление аккаунта при повторном введении email адреса
-        try:
-            result = await self.session.execute(
-                update(User)
-                .where(User.email == email)
-                .where(User.is_deleted.is_(True))
-                .values(is_deleted=False)
-                .returning(User.id)
-            )
-            await self.session.commit()
-        except SQLAlchemyError:
-            await self.session.rollback()
-            raise
-
-        return result.scalar_one_or_none() is not None
 
     async def get_by_username(self, unique_username: str) -> UserEntity | None:
         user_db = await self.session.execute(

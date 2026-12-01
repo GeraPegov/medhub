@@ -32,7 +32,7 @@ def create_service_token() -> str:
     return jwt.encode(payload, settings.SECRET_KEY_GO, algorithm="HS256")
 
 
-async def check_limit(path: str) -> LimiterDecision:
+async def _check_limit(path: str) -> LimiterDecision:
     """Увеличивает Redis-счётчик в Go-сервисе и возвращает его решение.
 
     Go отвечает 204, если лимит не исчерпан, и 429, если исчерпан.
@@ -65,3 +65,11 @@ async def check_limit(path: str) -> LimiterDecision:
             error,
         )
         return LimiterDecision.UNKNOWN
+
+
+async def check_article_limit(user_id: int) -> LimiterDecision:
+    return await _check_limit(f"/limiter/{user_id}/articles")
+
+
+async def check_comment_limit(user_id: int, article_id: int) -> LimiterDecision:
+    return await _check_limit(f"/limiter/{user_id}/{article_id}/comments")

@@ -8,10 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.application.dto.article_create_dto import ArticleCreateDTO
 from app.application.services.article_service import ArticleService
-from app.application.services.cache_service import (
-    CachedArticleService,
-    CachedCommentService,
-)
+from app.application.services.comment_service import CommentService
 from app.domain.article_meta import STATUS_PUBLISHED
 from app.domain.entities.user import UserEntity
 from app.domain.exceptions import (
@@ -27,10 +24,7 @@ from app.presentation.api.endpoints.auth import check_csrf_token
 from app.presentation.api.helpers import ensure_csrf_token, error_page
 from app.presentation.api.templating import create_templates
 from app.presentation.dependencies.articles import get_article_service
-from app.presentation.dependencies.cache import (
-    get_cached_article_service,
-    get_cached_comment_service,
-)
+from app.presentation.dependencies.comments import get_comment_service
 from app.presentation.dependencies.current_user import get_current_user
 from app.presentation.dependencies.parse_article import parse_article_form
 
@@ -63,14 +57,14 @@ def current_user_is_none(request: Request):
 async def show_article(
     request: Request,
     article_id: int,
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
-    cached_comment_service: CachedCommentService = Depends(get_cached_comment_service),
+    article_service: ArticleService = Depends(get_article_service),
+    comment_service: CommentService = Depends(get_comment_service),
     current_user: UserEntity | None = Depends(get_current_user),
 ):
     ensure_csrf_token(request)
 
     try:
-        article = await cached_article_service.get_article(article_id)
+        article = await article_service.get_by_id(article_id)
     except NotFoundArticleError:
         return error_page(request, "Статья не найдена", 404)
 
@@ -80,14 +74,14 @@ async def show_article(
 
     # Счётчик не берём из кеша статьи: он устаревает на время жизни ключа.
     if article.status == STATUS_PUBLISHED and not is_author:
-        views = await cached_article_service.record_view(
+        views = await article_service.record_view(
             article_id, viewer_key(request, current_user)
         )
     else:
-        views = await cached_article_service.get_views(article_id)
+        views = await article_service.get_views(article_id)
     article = replace(article, views=views)
 
-    comments = await cached_comment_service.get_comments_for_article(article_id)
+    comments = await comment_service.list_by_article_id(article_id)
 
     return templates.TemplateResponse(
         request=request,
@@ -106,13 +100,13 @@ async def delete_article(
     article_id: int,
     csrf_token: str = Form(...),
     current_user: UserEntity | None = Depends(get_current_user),
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
+    article_service: ArticleService = Depends(get_article_service),
 ):
     if current_user is None:
         return current_user_is_none(request)
     try:
         await check_csrf_token(request, csrf_token)
-        await cached_article_service.delete_article(article_id, current_user.user_id)
+        await article_service.delete_article(article_id, current_user.user_id)
         logger.info(
             "Удалена статья: article_id=%s user_id=%s",
             article_id,
@@ -166,7 +160,6 @@ async def final_change(
     cover: UploadFile | None = File(None),
     article_service: ArticleService = Depends(get_article_service),
     current_user: UserEntity | None = Depends(get_current_user),
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
 ):
     if current_user is None:
         return current_user_is_none(request)
@@ -181,7 +174,6 @@ async def final_change(
             current_user.user_id,
             cover=cover_name,
         )
-        await cached_article_service.update_article(article)
         logger.info(
             "Изменена статья: article_id=%s user_id=%s",
             article.article_id,
@@ -209,7 +201,7 @@ async def add_reaction(
     reaction: Literal["like", "dislike"],
     csrf_token: str = Header(..., alias="X-CSRF-Token"),
     current_user: UserEntity | None = Depends(get_current_user),
-    cached_article_service: CachedArticleService = Depends(get_cached_article_service),
+    article_service: ArticleService = Depends(get_article_service),
 ):
     if current_user is None:
         logger.warning(
@@ -223,7 +215,7 @@ async def add_reaction(
 
     try:
         await check_csrf_token(request, csrf_token)
-        return await cached_article_service.add_reaction(
+        return await article_service.add_reaction(
             article_id=article_id,
             user_id=current_user.user_id,
             reaction=reaction,

@@ -1,13 +1,13 @@
 from abc import ABC, abstractmethod
 
 
-class IAuthService(ABC):
+class ISecurityService(ABC):
     @abstractmethod
     def create_access_token(self, user_id: int) -> str:
         pass
 
     @abstractmethod
-    async def verify_token(self, token: str) -> int:
+    def verify_token(self, token: str) -> int | None:
         pass
 
     @abstractmethod
@@ -15,5 +15,5 @@ class IAuthService(ABC):
         pass
 
     @abstractmethod
-    async def verify_password(self, plain_password: str, hashed: str) -> bool:
+    def verify_password(self, plain_password: str, hashed: str) -> bool:
         pass

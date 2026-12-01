@@ -111,36 +111,6 @@ async def test_get_by_email_returns_none_for_missing_email(
 
 
 @pytest.mark.asyncio
-async def test_restore_deleted_by_email_restores_profile(
-    db_session: AsyncSession, test_user1: User
-):
-    repository = UserRepository(db_session)
-    user_id = test_user1.id
-    email = test_user1.email
-    await repository.delete_profile(user_id)
-    assert await repository.get_by_id(user_id) is None
-
-    restored = await repository.restore_deleted_by_email(email)
-
-    assert restored is True
-    user = await repository.get_by_id(user_id)
-    assert user is not None
-    assert_user_matches_model(user, test_user1)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("email", ["test1@example.com", "missing@example.com"])
-async def test_restore_deleted_by_email_returns_false_without_deleted_match(
-    db_session: AsyncSession, test_user1: User, email: str
-):
-    repository = UserRepository(db_session)
-
-    restored = await repository.restore_deleted_by_email(email)
-
-    assert restored is False
-
-
-@pytest.mark.asyncio
 async def test_get_by_username_returns_complete_user_entity(
     db_session: AsyncSession, test_user1: User
 ):
@@ -374,19 +344,28 @@ async def test_get_by_email_hides_deleted_user(
 
 
 @pytest.mark.asyncio
-async def test_get_deleted_by_email_returns_only_deleted_user(
+async def test_deleted_user_email_stays_reserved_for_registration(
     db_session: AsyncSession, test_user1: User
 ):
     repository = UserRepository(db_session)
     email = test_user1.email
-    user_id = test_user1.id
-    password_hash = test_user1.password_hash
+    await repository.delete_profile(test_user1.id)
 
-    assert await repository.get_deleted_by_email(email) is None
+    with pytest.raises(UserAlreadyExistsError):
+        await repository.create(user_data(email=email, unique_username="brand_new"))
 
-    await repository.delete_profile(user_id)
-    deleted = await repository.get_deleted_by_email(email)
+    assert await repository.get_by_email(email) is None
 
-    assert deleted is not None
-    assert deleted.user_id == user_id
-    assert deleted.password_hash == password_hash
+
+@pytest.mark.asyncio
+async def test_deleted_user_username_stays_reserved_for_registration(
+    db_session: AsyncSession, test_user1: User
+):
+    repository = UserRepository(db_session)
+    username = test_user1.unique_username
+    await repository.delete_profile(test_user1.id)
+
+    with pytest.raises(UsernameAlreadyExistsError):
+        await repository.create(
+            user_data(email="brand.new@example.com", unique_username=username)
+        )

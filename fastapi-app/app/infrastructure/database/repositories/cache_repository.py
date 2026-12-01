@@ -5,6 +5,7 @@ from datetime import datetime
 from functools import wraps
 from typing import Any, ParamSpec, TypeVar, cast
 
+from redis import WatchError
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -127,34 +128,35 @@ class CachedRepository:
         )
 
     @handle_redis_errors(default_return=None)
-    async def delete_user(
-        self,
-        user: UserEntity,
+    async def delete_cache(
+        self, record_selection: str, *identifiers: str | int
     ) -> None:
-        deleted_keys = await self.connection.delete(
-            f"user:{user.user_id}", f"user:{user.unique_username}"
-        )
-        logger.debug(
-            "Удалён кеш пользователя: user_id=%s username=%s deleted_keys=%s",
-            user.user_id,
-            user.unique_username,
-            deleted_keys,
-        )
+        cache_keys = [f"{record_selection}:{identifier}" for identifier in identifiers]
+        if not cache_keys:
+            return
+        deleted_keys = await self.connection.delete(*cache_keys)
+        logger.debug("Удалён кеш: keys=%s deleted_keys=%s", cache_keys, deleted_keys)
 
     @handle_redis_errors(default_return=None)
-    async def delete_article(self, article_id: int) -> None:
-        deleted_keys = await self.connection.delete(f"article:{article_id}")
-        logger.debug(
-            "Удалён кеш статьи: article_id=%d, deleted_keys=%s",
-            article_id,
-            deleted_keys,
-        )
+    async def check_ticket_for_check_code(self, ticket_key: str):
+        for _ in range(3):
+            async with self.connection.pipeline() as pipe:
+                try:
+                    # watch - начало отслеживания транзакции. При изменении после отслеживания
+                    # транзакция не применится. ТАкже переход в режим немедленного выполнения
+                    await pipe.watch(ticket_key)
+                    # ВЫПОЛНЕНИЕ exists(без watch не могло бы быть)
+                    if not await pipe.exists(ticket_key):
+                        return None
+                    # multi - возвращение в состояние накопления команд
+                    pipe.multi()
+                    pipe.incr(ticket_key)
+                    # execute - проверка изменений после watch и выполнение
+                    result = await pipe.execute()
+                    return result[0]
+                except WatchError:
+                    continue
 
     @handle_redis_errors(default_return=None)
-    async def delete_comments(self, article_id: int) -> None:
-        deleted_keys = await self.connection.delete(f"comments:{article_id}")
-        logger.debug(
-            "Удалён кеш комментариев: article_id=%d, deleted_keys=%s",
-            article_id,
-            deleted_keys,
-        )
+    async def create_ticket_for_check_code(self, ticket_key: str) -> bool:
+        return bool(await self.connection.set(ticket_key, 0, nx=True, ex=600))

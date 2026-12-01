@@ -1,15 +1,9 @@
 from abc import ABC, abstractmethod
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.domain.read_models import ArticleReadModel
 
 
 class IArticleRepository(ABC):
-    @abstractmethod
-    def __init__(self, session: AsyncSession):
-        pass
-
     @abstractmethod
     async def search_by_category(self, category: str) -> list[ArticleReadModel] | None:
         pass
