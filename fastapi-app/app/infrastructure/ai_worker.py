@@ -8,6 +8,7 @@ from app.infrastructure.config import settings
 import xml.etree.ElementTree as ET
 
 
+
 class AiWorker:
     def __init__(self):
         self.api_key_luna = settings.API_SECRET_CLOUD_LUNA
@@ -46,7 +47,7 @@ class AiWorker:
 
 
     async def get_idlist_from_pubmed(self, query: list):
-        id_to_set = set()
+        id_set = set()
         for prompt in query:
             async with httpx.AsyncClient() as client:
                 response = await client.get(self.url_pubmed + "esearch.fcgi", params={
@@ -59,9 +60,8 @@ class AiWorker:
                 response.raise_for_status()
                 articles = response.json()['esearchresult']['idlist']
                 for article in articles:
-                    id_to_set.add(article)
-        idlist = list(id_to_set)
-        return idlist
+                    id_set.add(int(article))
+        return id_set
 
 
     async def get_xml_from_pubmed(self, idlist: list):
@@ -78,7 +78,7 @@ class AiWorker:
         return root
 
 
-    async def create_response_with_ai(self, content: dict) -> str | None:
+    async def create_response_with_ai(self, articles: dict) -> str | None:
         client = AsyncOpenAI(
                 api_key=self.api_key_luna,
                 base_url=self.url_ai
@@ -96,7 +96,7 @@ class AiWorker:
                         },
                         {
                             "role": "user",
-                            "content": json.dumps(content)
+                            "content": json.dumps(articles)
                         }
                     ]
                 )
@@ -104,7 +104,7 @@ class AiWorker:
             return response.choices[0].message.content
         return None
 
-    async def get_embedding_text(self, article: str):
+    async def get_embedding_text(self, article: str) -> list[float]:
         client = AsyncOpenAI(
             api_key=self.api_key_qwen,
             base_url=self.url_ai
@@ -129,3 +129,4 @@ class AiWorker:
         )
 
         return response.data[0].embedding
+

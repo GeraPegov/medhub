@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     API_SECRET_CLOUD_LUNA: str
     URL_CLOUD_RU: str
     API_SECRET_CLOUD_QWEN: str
+    QDRANT_URL: str
+    QDRANT_API_KEY: str
 
 
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
