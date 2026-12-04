@@ -5,7 +5,13 @@ from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.application.services.ai_service import AiService
+from app.domain.exceptions import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    InvalidAiResponseError,
+    InvalidXMLResponseError,
+)
 from app.presentation.api.endpoints import ai
 from app.presentation.dependencies.ai import get_ai_service
 
@@ -25,11 +31,14 @@ def make_app(service) -> FastAPI:
 
 
 class FakeAiService:
-    def __init__(self):
+    def __init__(self, error: Exception | None = None):
         self.questions: list[str] = []
+        self.error = error
 
-    async def ask(self, question: str) -> str:
+    async def answer_pubmed(self, question: str) -> str:
         self.questions.append(question)
+        if self.error:
+            raise self.error
         return "answer"
 
 
@@ -96,7 +105,24 @@ async def test_ask_validates_question_length(question):
 
 
 @pytest.mark.asyncio
-async def test_stub_service_returns_text():
-    answer = await AiService().ask("вопрос")
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (APITimeoutError("t"), 504),
+        (APIConnectionError("c"), 502),
+        (APIStatusError("s"), 502),
+        (InvalidXMLResponseError("x"), 502),
+        (InvalidAiResponseError("i"), 502),
+    ],
+)
+async def test_ask_maps_service_errors_to_http_status(error, status):
+    service = FakeAiService(error)
+    async with open_client(service) as client:
+        response = await client.post(
+            "/ai/ask",
+            json={"question": "как спать?"},
+            headers={"X-CSRF-Token": "valid"},
+        )
 
-    assert "вопрос" in answer
+    assert response.status_code == status
+    assert "error" in response.json()

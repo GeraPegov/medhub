@@ -5,7 +5,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.application.services.ai_service import AiService
-from app.domain.exceptions import NotValidCsrfTokenError
+from app.domain.exceptions import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    InvalidAiResponseError,
+    InvalidXMLResponseError,
+    NotValidCsrfTokenError,
+)
 from app.presentation.api.endpoints.auth import check_csrf_token
 from app.presentation.dependencies.ai import get_ai_service
 
@@ -30,5 +37,24 @@ async def ask(
         logger.warning("Вопрос нейросети отклонён из-за невалидного CSRF-токена")
         return JSONResponse({"error": "Невалидный CSRF-токен"}, status_code=403)
 
-    answer = await ai_service.answer_pubmed(body.question.strip())
+    try:
+        answer = await ai_service.answer_pubmed(body.question.strip())
+    except APITimeoutError:
+        return JSONResponse(
+            {"error": "Нейросеть отвечает слишком долго. Попробуйте позже."},
+            status_code=504,
+        )
+    except (APIConnectionError, APIStatusError, InvalidXMLResponseError):
+        logger.exception("Не удалось получить данные от нейросети или PubMed")
+        return JSONResponse(
+            {"error": "Внешний сервис недоступен. Попробуйте позже."},
+            status_code=502,
+        )
+    except InvalidAiResponseError:
+        logger.exception("Нейросеть вернула некорректный ответ")
+        return JSONResponse(
+            {"error": "Не удалось получить ответ нейросети. Попробуйте переформулировать вопрос."},
+            status_code=502,
+        )
+
     return {"answer": answer}

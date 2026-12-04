@@ -62,3 +62,15 @@ class BadGatewayError(Exception):
 
 class InvalidCoverError(Exception):
     pass
+
+
+class APITimeoutError(Exception):
+    pass
+class APIConnectionError(Exception):
+    pass
+class APIStatusError(Exception):
+    pass
+class InvalidXMLResponseError(Exception):
+    pass
+class InvalidAiResponseError(Exception):
+    pass
