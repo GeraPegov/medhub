@@ -86,7 +86,10 @@ class AiWorker:
             ]
         )
         try:
-            return json.loads(response.choices[0].message.content)["search_queries"]
+            response = json.loads(response.choices[0].message.content)["search_queries"]
+            if isinstance(str, response):
+                return [response]
+            return response
         except (TypeError, ValueError, KeyError) as error:
             logger.error(f"ai query json: {error}")
             raise InvalidAiResponseError(str(error)) from error
@@ -145,9 +148,15 @@ class AiWorker:
                         }
                     ]
                 )
-        if response.choices[0].message.content:
-            return response.choices[0].message.content
-        return None
+        choice = response.choices[0]
+        content = choice.message.content
+        if not content or not content.strip():
+            logger.warning(
+                f"Empty AI response: {choice.finish_reason}"
+            )
+            return None
+        return content
+
 
     @api_exceptions
     async def get_embedding_text(self, article: str) -> list[float]:

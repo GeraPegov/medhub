@@ -2,8 +2,8 @@ import asyncio
 import logging
 
 from sqlalchemy.ext.asyncio import create_async_engine
+from qdrant_client import models, AsyncQdrantClient
 
-import app.infrastructure.database.models  # noqa: F401
 from app.infrastructure.config import settings
 from app.infrastructure.database.connection import (
     Base,
@@ -44,12 +44,25 @@ async def init_test_db_for_admin_services():
         # await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
 
+async def init_qdrant_collections():
+    client = AsyncQdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
+    if not await client.collection_exists("pubmed_articles"):
+        await client.create_collection(
+            collection_name="pubmed_articles",
+            vectors_config=models.VectorParams(
+                size=1024,
+                distance=models.Distance.COSINE
+            )
+        )
+
+
 
 async def main():
     init_logger()
     await init_production_db()
     await init_test_db()
     await init_test_db_for_admin_services()
+    await init_qdrant_collections()
 
 
 if __name__ == "__main__":
